@@ -1,0 +1,46 @@
+input/
+*.out
+*.env
+output/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Conda / envs
+env/
+venv/
+.venv/
+
+# Build
+build/
+dist/
+*.egg-info/
+
+# Logs
+*.log
+
+# Large binaries / data
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.pkl
+*.pt
+*.pth
+*.ckpt
+*.h5
+*.hdf5
+*.npy
+*.npz
+
+# Outputs
+outputs/
+results/
+checkpoints/
+datasets/
+data/
