@@ -173,8 +173,6 @@ class Laha_data():
         return {'err_total':err, 'err_grain':err_grain,'err_rho':err_rho}
 
 
-#####
-
 def save_data(args, Data_Exp):
     if args['train_model'] is True:
         name="data_train"
