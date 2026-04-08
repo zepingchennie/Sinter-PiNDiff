@@ -37,10 +37,3 @@ dist/
 *.hdf5
 *.npy
 *.npz
-
-# Outputs
-outputs/
-results/
-checkpoints/
-datasets/
-data/
