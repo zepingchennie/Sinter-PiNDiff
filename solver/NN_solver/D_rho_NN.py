@@ -3,7 +3,6 @@ import jax.numpy as jnp
 import haiku as hk
 
 from solver.NN_solver.NN_utils import MLP, MLP_dropout
-# from utils.utils import get_params
 
 
 class MLP_Net():
@@ -15,36 +14,21 @@ class MLP_Net():
         self.seq = hk.PRNGSequence(key)
         representative_input = jnp.ones((self.input_size,))
         params = self.DbinModel.init(next(self.seq), representative_input)
-        out_order = -15.
         NNparams['value']['D_rho'] = params
-        NNparams['order']['D_rho'] = out_order
+        NNparams['order']['D_rho'] = 0.
         return NNparams
 
     def get_order(self, params):
         return params['NN']['order']['D_rho']
 
-    def apply(self,params,Data):
-        # x = jnp.expand_dims(Data['Temperature']/params['norm']['T_order'],-1)    
-        
+
+    def apply(self,params,Data,Deff):
         T = jnp.expand_dims(Data['Temperature']/params['norm']['T_order'],-1)    
-        g = jnp.expand_dims(Data['grain']/params['norm']['grain_order'],-1)
-        rho = jnp.expand_dims(Data['density']/params['norm']['density_order'],-1)
-        x = jnp.concatenate((T,rho,g), axis=-1)
+        T_r = jnp.expand_dims(jnp.log10(Data['ramp_rate']/params['norm']['ramp_order']),-1)    
+        log_Deff = jnp.expand_dims(jnp.log10(jnp.maximum(Deff, 1e-50)),-1)
+        x = jnp.concatenate((T,T_r,log_Deff), axis=-1)
 
         y = self.DbinModel.apply(params['NN']['value']['D_rho'], None,  x)
         y = y.reshape(x.shape[:-1])
-        y = jnp.exp(-jax.nn.leaky_relu(y, negative_slope=0.5)) * 10**Data['Deff_order']
-
-        return y 
-    
-
-    # def apply(self,params,Data,Deff):
-    #     T = jnp.expand_dims(Data['Temperature']/params['norm']['T_order'],-1)    
-    #     Deff = jnp.expand_dims(Deff/(1.e-4),-1)
-    #     x = jnp.concatenate((T,Deff), axis=-1)
-
-    #     y = self.DbinModel.apply(params['NN']['value']['D_rho'], None,  x)
-    #     y = y.reshape(x.shape[:-1])
-    #     y = jnp.exp(-jax.nn.leaky_relu(y, negative_slope=0.5)) * 10**(Data['Deff_order']-5)
-
-    #     return y     
+        y = jax.nn.softplus(y + 0.5413) * jnp.maximum(Deff, 1e-50)
+        return y

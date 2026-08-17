@@ -16,79 +16,92 @@ class ND_data():
         with open(pkl_file, 'rb') as handle:
             Data_Exp = pickle.load(handle)
         print("loading "+args['ExpData_name']+" experimental data")
-        self.num_case = len(Data_Exp.keys())
         # idx = {}
+        case_list = []
         for case in Data_Exp.keys():
-            times = 0
-            for key in Data_Exp[case].keys():     
-                if 'time_' in key:
-                    times += 1   
-            # Mass and time
-            Mass_t = []
-            rho_t = []
-            grain_t = []
-            Mass0  = float(Data_Exp[case]['mass_0'])
-            rho0  = float(Data_Exp[case]['rho_0'])
-            Mass_t.append([0, Mass0, 1,0])
-            rho_t.append([0, rho0, 1,0])
-            if 'grain_0' in Data_Exp[case].keys():
-                grain0  = float(Data_Exp[case]['grain_0'])
-                grain_t.append([0, grain0, 1,0])
-            # for time in range(times):
-            time = 'f'
-            t_exp = float((Data_Exp[case]['Temperature'] - 298) / Data_Exp[case]['ramp_rate'] + Data_Exp[case]['time_hold'])
-            Mass  = float(Data_Exp[case]['mass_'+str(time)])
-            rho   = float(Data_Exp[case]['rho_'+str(time)])
-            if 'grain_0' in Data_Exp[case].keys():
-                grain = float(Data_Exp[case]['grain_'+str(time)])
-            if t_exp <= args['nSec'][0]:
-                i = int(t_exp//args['dt'])
-                if t_exp > self.time[i+1]: raise ValueError('increase nhrs')
-                w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
-                w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
-                Mass_t.append([t_exp, Mass, w1,w2])
-                rho_t.append([t_exp, rho, w1,w2])
+            if 'train' not in case and 'test' not in case:
+                case_list.append(case)
+                times = 0
+                for key in Data_Exp[case].keys():     
+                    if 'time_' in key:
+                        times += 1   
+                # Mass and time
+                Mass_t = []
+                rho_t = []
+                error_rho_t = []
+                Mass0   = float(Data_Exp[case]['mass_0'])
+                rho0    = float(Data_Exp[case]['rho_0'])
+                Mass_t.append([0, Mass0, 1,0])
+                rho_t.append([0, rho0, 1,0])
+                error_rho_t.append([0, 0.048, 1,0])
                 if 'grain_0' in Data_Exp[case].keys():
-                    grain_t.append([t_exp, grain, w1,w2])
-            else:
-                raise ValueError(t_exp,'<',args['nSec'][0],'increase nHrs')
-                
-            Data_Exp[case]['Mass_t'] = jnp.array(Mass_t) 
-            Data_Exp[case]['rho_t'] = jnp.array(rho_t) 
-            if 'grain_0' in Data_Exp[case].keys():
-                Data_Exp[case]['grain_t'] = jnp.array(grain_t) 
+                    grain_t = []
+                    error_grain_t = []
+                    grain0  = float(Data_Exp[case]['grain_0'])
+                    grain_t.append([0, grain0, 1,0])
+                    error_grain_t.append([0, 2.e-9, 1,0])
+
+                for time in range(times):
+                    time += 1
+                    t_exp     = float(Data_Exp[case]['time_'+str(time)])
+                    Mass      = float(Data_Exp[case]['mass_'+str(time)])
+                    rho       = float(Data_Exp[case]['rho_'+str(time)])
+                    error_rho = float(Data_Exp[case]['error_rho_'+str(time)])
+
+                    if t_exp <= args['nSec'][0]:
+                        i = int(jnp.floor(t_exp/args['dt']))
+                        if t_exp > self.time[i+1]: raise ValueError('increase nhrs')
+                        w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
+                        w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
+                        Mass_t.append([t_exp, Mass, w1,w2])
+                        rho_t.append([t_exp, rho, w1,w2])
+                        error_rho_t.append([t_exp, error_rho, w1,w2])
+                        if f'grain_{time}' in Data_Exp[case].keys():
+                            grain = float(Data_Exp[case]['grain_'+str(time)])
+                            error_grain = float(Data_Exp[case]['error_grain_'+str(time)])
+                            grain_t.append([t_exp, grain, w1,w2])
+                            error_grain_t.append([t_exp, error_grain, w1,w2])
+                    else:
+                        raise ValueError(t_exp,'<',args['nSec'][0],'increase nHrs')
+                    
+                Data_Exp[case]['Mass_t'] = jnp.array(Mass_t) 
+                Data_Exp[case]['rho_t'] = jnp.array(rho_t) 
+                Data_Exp[case]['error_rho_t'] = jnp.array(error_rho_t) 
+                if 'grain_0' in Data_Exp[case].keys():
+                    Data_Exp[case]['grain_t'] = jnp.array(grain_t) 
+                    Data_Exp[case]['error_grain_t'] = jnp.array(error_grain_t) 
 
             
-        Data_Exp['case_list'] = list(Data_Exp.keys())
+        Data_Exp['case_list'] = case_list
+        self.num_case = len(Data_Exp['case_list'])
 
         self.Data_Exp = Data_Exp
         self.sim_dt = args['dt']
         save_data(args, Data_Exp)
 
 
-    def err_with_observables(self, params, Datat,Data_Exp):
+    def err_with_observables(self, params, Datat, Data_Exp):
         err_grain,err_rho = 0,0
         for caseM, caseE in enumerate(Data_Exp.keys()):
             rho_exp   = Data_Exp[caseE]['rho_t'][:,1]
-            t_sim_idx = Data_Exp[caseE]['rho_t'][:,0].astype(int) // self.sim_dt
+            error_rho_exp   = Data_Exp[caseE]['error_rho_t'][:,1]
+            t_sim_idx = jnp.floor(Data_Exp[caseE]['rho_t'][:,0] / self.sim_dt).astype(int)
             w1,w2     = Data_Exp[caseE]['rho_t'][:,2], Data_Exp[caseE]['rho_t'][:,3]
             rho_M = Datat['gbl_density'][:,caseM]
             rho_pred = w1*rho_M[t_sim_idx]\
                      + w2*rho_M[t_sim_idx+1]
             # mse
-            err_rho += jnp.mean(jnp.square(rho_exp - rho_pred)) / jnp.mean(jnp.square(rho_exp))#*1e1
-            # err_rho += jnp.mean(-stats.norm.logpdf(rho_exp,rho_pred, 0.5*jnp.ones_like(rho_exp))) / jnp.mean(jnp.square(rho_exp))
+            err_rho += jnp.mean(jnp.square(rho_exp - rho_pred)) / jnp.mean(jnp.square(rho_exp))
 
             if 'grain_t' in Data_Exp[caseE].keys():
                 grain_exp = Data_Exp[caseE]['grain_t'][:,1]
-                t_sim_idx = Data_Exp[caseE]['grain_t'][:,0].astype(int) // self.sim_dt
+                error_grain_exp = Data_Exp[caseE]['error_grain_t'][:,1]
+                t_sim_idx = jnp.floor(Data_Exp[caseE]['grain_t'][:,0] / self.sim_dt).astype(int)
                 w1,w2     = Data_Exp[caseE]['grain_t'][:,2], Data_Exp[caseE]['grain_t'][:,3]
                 grain_M   = jnp.mean(Datat['grain'][:,caseM], axis=(1,2))
                 grain_pred = w1*grain_M[t_sim_idx]\
                            + w2*grain_M[t_sim_idx+1]
-                # mse
                 err_grain += jnp.mean(jnp.square(grain_exp - grain_pred)) / jnp.mean(jnp.square(grain_exp))
-                # err_grain += jnp.mean(-stats.norm.logpdf(grain_exp,grain_pred, 0.5*jnp.ones_like(grain_exp))) / jnp.mean(jnp.square(grain_exp))
 
         err = err_rho + err_grain
         # err =  err_grain
@@ -110,7 +123,7 @@ class Laha_data():
             grain_t = []
             for idx, t_exp in enumerate(Data_Exp[case]['time_rho']):
                 if t_exp <= args['nSec'][0]:
-                    i = int(t_exp//args['dt'])
+                    i = int(jnp.floor(t_exp/args['dt']))
                     if t_exp >= self.time[i+1]: raise ValueError('increase nhrs')
                     w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
                     w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
@@ -124,7 +137,7 @@ class Laha_data():
             if 'grain' in Data_Exp[case].keys():
                 for idx, t_exp in enumerate(Data_Exp[case]['time_grain']):
                     if t_exp <= args['nSec'][0]:
-                        i = int(t_exp//args['dt'])
+                        i = int(jnp.floor(t_exp/args['dt']))
                         if t_exp >= self.time[i+1]: raise ValueError('increase nhrs')
                         w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
                         w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
@@ -148,27 +161,24 @@ class Laha_data():
         # for i, p in enumerate(Data_Exp.keys()):
         for caseM, caseE in enumerate(Data_Exp.keys()):
             rho_exp   = Data_Exp[caseE]['rho_t'][:,1]
-            t_sim_idx = Data_Exp[caseE]['rho_t'][:,0].astype(int) // self.sim_dt
+            t_sim_idx = jnp.floor(Data_Exp[caseE]['rho_t'][:,0] / self.sim_dt).astype(int)
             w1,w2     = Data_Exp[caseE]['rho_t'][:,2], Data_Exp[caseE]['rho_t'][:,3]
             # fix indexing M_pred shape
             rho_M = Datat['gbl_density'][:,caseM]
             rho_pred = w1*rho_M[t_sim_idx]\
                      + w2*rho_M[t_sim_idx+1]
-            # mse
-            err_rho += jnp.mean(jnp.square(rho_exp - rho_pred)) / jnp.mean(jnp.square(rho_exp))*1e1
-            # err_rho += jnp.mean(-stats.norm.logpdf(rho_exp,rho_pred, 0.5*jnp.ones_like(rho_exp))) / jnp.mean(jnp.square(rho_exp))
+            err_rho += jnp.mean(jnp.square(rho_exp - rho_pred)) / jnp.mean(jnp.square(rho_exp))
 
             if 'grain_t' in Data_Exp[caseE].keys():
                 grain_exp = Data_Exp[caseE]['grain_t'][:,1]
-                t_sim_idx = Data_Exp[caseE]['grain_t'][:,0].astype(int) // self.sim_dt
+                t_sim_idx = jnp.floor(Data_Exp[caseE]['grain_t'][:,0] / self.sim_dt).astype(int)
                 w1,w2     = Data_Exp[caseE]['grain_t'][:,2], Data_Exp[caseE]['grain_t'][:,3]
                 grain_M   = Datat['grain'][:,caseM,0,0]
                 grain_pred = w1*grain_M[t_sim_idx]\
                            + w2*grain_M[t_sim_idx+1]
-                # mse
                 err_grain += jnp.mean(jnp.square(grain_exp - grain_pred)) / jnp.mean(jnp.square(grain_exp))
-                # err_grain += jnp.mean(-stats.norm.logpdf(grain_exp,grain_pred, 0.5*jnp.ones_like(grain_exp))) / jnp.mean(jnp.square(grain_exp))*1e-10
 
+        # err = err_grain
         err = err_rho + err_grain
         return {'err_total':err, 'err_grain':err_grain,'err_rho':err_rho}
 

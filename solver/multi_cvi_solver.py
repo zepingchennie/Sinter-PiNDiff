@@ -72,25 +72,25 @@ class MultiCVI_Solver():
             for i,case in enumerate(Data_exp['case_list']):   
                 # Temperature1.append(298.*jnp.ones(Data['grid_shape']))
                 ramp_rate1.append(Data_exp[case]['ramp_rate']*jnp.ones(Data['grid_shape']))
-                time_hold1.append(Data_exp[case]['time_hold']*jnp.ones(Data['grid_shape']))
+                # Laha
                 if Data_exp[case]['ramp_rate'] == 0:
                     Temperature1.append(Data_exp[case]['Temperature']*jnp.ones(Data['grid_shape'])+273)
                     T_hold1.append(Data_exp[case]['Temperature']*jnp.ones(Data['grid_shape'])+273)
+                # ND
                 else:
                     Temperature1.append((Data_exp[case]['Temperature']*0+298)*jnp.ones(Data['grid_shape']))
                     T_hold1.append((Data_exp[case]['Temperature'])*jnp.ones(Data['grid_shape']))
-                    # Temperature1.append(Data_exp[case]['Temperature']*jnp.ones(Data['grid_shape']))
-                    # T_hold1.append(Data_exp[case]['Temperature']*jnp.ones(Data['grid_shape']))
+                    # time_hold1.append(Data_exp[case]['time_hold']*jnp.ones(Data['grid_shape']))
 
                 Data['density']     = Data['density'].at[i].set(Data_exp[case]['rho_t'][0,1])
-                Data['porosity_IC'] = Data['porosity_IC'].at[i].set(Data['porosity_IC'][i] * (1 - (Data['density'][i] / Data['rho_ThO2'])))
+                Data['porosity_IC'] = Data['porosity_IC'].at[i].set(Data['porosity_IC'][i] * (1 - (Data['density'][i] )))
                 OptCond[case] = {}
                 OptCond[case]['T']   = Data_exp[case]['Temperature']
                 OptCond[case]['idx'] = i
                 idx2case.append(case)
 
         Data['OptCond']     = OptCond
-        Data['time_hold'] = jnp.array(time_hold1)
+        # Data['time_hold'] = jnp.array(time_hold1)
         Data['Temperature'] = jnp.array(Temperature1)
         Data['ramp_rate']   = jnp.array(ramp_rate1)
         Data['T_hold']      = jnp.array(T_hold1)

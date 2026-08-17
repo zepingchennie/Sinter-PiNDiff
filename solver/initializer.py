@@ -11,30 +11,32 @@ def Initializer(args):
 
     ############################## Physical para ############################################
 
-    Phyparams = {'value':{  'rxn_A': 2., 'rxn_Er':2.},
-                 'order':{  'rxn_A': 0., 'rxn_Er':5.}}
-    mask_ud   = {'value':{  'rxn_A': 1,  'rxn_Er':1},
-                 'order':{  'rxn_A': 0,  'rxn_Er':0}}
+    Phyparams = {'value':{ 'k0': args['k_coeff'], 'Q_G': args['Q_G_coeff'], 'D_rho': args['D0_coeff'], 'Q_rho': args['Q_rho_coeff']},
+                'order': { 'k0': args['k_order'], 'Q_G': args['Q_G_order'], 'D_rho': args['D0_order'], 'Q_rho': args['Q_rho_order']}}
+    mask_ud   = {'value':{ 'k0': 1, 'Q_G': 1, 'D_rho': 1, 'Q_rho': 1 },
+                'order':{ 'k0': 0,  'Q_G': 0, 'D_rho': 0, 'Q_rho': 0 }}
 
     ############################### NN-Model ################################################
     models = {}
 
     if args['learn_Nk_g']:
         if args['ExpData_name'] == 'Laha':
-            models['k_g'] = kGMLP_Net(layers = [3,128,64,1], dropout_rate = 0.)
+            models['k_g'] = kGMLP_Net(layers = [5,32,16,1], dropout_rate = 0.)
         if args['ExpData_name'] == 'ND':
-            models['k_g'] = kGMLP_Net(layers = [1,128,64,1], dropout_rate = 0.)
+            models['k_g'] = kGMLP_Net(layers = [3,64,8,1], dropout_rate = 0.)
+            # models['k_g'] = kGMLP_Net(layers = [2,256,128,1], dropout_rate = 0.)
 
     if args['learn_ND_rho']:
         if args['ExpData_name'] == 'Laha':
-            models['D_rho'] = DRHOMLP_Net(layers = [3,256,256,1], dropout_rate = 0.)
+            models['D_rho'] = DRHOMLP_Net(layers = [4,32,16,1], dropout_rate = 0.)
         if args['ExpData_name'] == 'ND':
-            models['D_rho'] = DRHOMLP_Net(layers = [3,256,256,1], dropout_rate = 0.)
+            models['D_rho'] = DRHOMLP_Net(layers = [3,64,8,1], dropout_rate = 0.)
+            # models['D_rho'] = DRHOMLP_Net(layers = [1,128,64,1], dropout_rate = 0.)
 
     
     if args['learn_N_SIF']:
-        if args['ExpData_name']:
-            models['SIF'] = SIFMLP_Net(layers = [2,128,64,1], dropout_rate = 0.)
+        if args['ExpData_name'] == 'ND':
+            models['SIF'] = SIFMLP_Net(layers = [2,16,8,1], dropout_rate = 0.)
 
 
     ############################### Aleotric UQ #############################################
@@ -45,7 +47,7 @@ def Initializer(args):
 
     #----------------------------- Phy -------------------------------------------------
     opt1p  = optax.linear_schedule(init_value=1e-10, end_value=1e-10,transition_steps=0)
-    opt2p  = optax.cosine_decay_schedule(0.001, decay_steps=args['nepoch'], alpha=0.01)
+    opt2p  = optax.cosine_decay_schedule(0.01, decay_steps=args['nepoch'], alpha=0.1)
     opt3p  = optax.join_schedules([opt1p, opt2p], boundaries=[args['train_ord']])
     Pvopt  = optax.sgd(learning_rate=opt3p)
 
@@ -59,11 +61,11 @@ def Initializer(args):
 
     #----------------------------- NN -------------------------------------------------
     opt1n  = optax.linear_schedule(init_value=1e-10, end_value=1e-10,transition_steps=0)
-    opt2n  = optax.cosine_decay_schedule(1e-4, decay_steps=args['nepoch'], alpha=1e-3)
-    if args['ExpData_name'] == 'Laha':
-        opt2n  = optax.cosine_decay_schedule(1e-4, decay_steps=args['nepoch'], alpha=1e-3)
+    opt2n  = optax.cosine_decay_schedule(1e-5, decay_steps=args['nepoch'], alpha=1e-4)
+    if args['ExpData_name'] == 'ND':
+        opt2n  = optax.cosine_decay_schedule(1e-2, decay_steps=args['nepoch'], alpha=1e-1)
     opt3n  = optax.join_schedules([opt1n, opt2n], boundaries=[args['train_ord']])
-    Nvopt  = optax.adam(learning_rate=opt3n)
+    Nvopt  = optax.adam(learning_rate=opt3n, eps=1e-30)
 
     if args['train_ord'] != 0:
         piecewise_interpolate = optax.piecewise_interpolate_schedule(   interpolate_type="cosine",
@@ -121,21 +123,17 @@ def Initializer(args):
 
     #----------------------------------------------------------------------------------
     if args['ExpData_name'] == 'Laha':
-        params_orders = {'T_order': sum(args['Temperature'])/len(args['Temperature']),
+        params_orders = {'T_order': 1e3,#sum(args['Temperature'])/len(args['Temperature']),
                         'Por_order': 1e-1,
-                         'grain_order': 1e-5,
+                        'grain_order': 1e-6,
                         'density_order': 1e4,
-                        'ramp_order': 1e2,
-                        'S_order': 1e6,
-                        'Q_order': 1e5,}
+                        'ramp_order': 1e2}
     if args['ExpData_name'] == 'ND':
         params_orders = {'T_order': 1e3,#sum(args['Temperature'])/len(args['Temperature']),
                         'Por_order': 1e-1,
                         'grain_order': 1e-7,
-                        'density_order': 1e4,
-                        'ramp_order': 1e2,
-                        'S_order': 1e6,
-                        'Q_order': 1e5,}
+                        'density_order': 1e0,
+                        'ramp_order': 50.}
     params_orders =PyTree.combine_copy(params_orders, args['no_of_models'])
 
     #----------------------------------------------------------------------------------S

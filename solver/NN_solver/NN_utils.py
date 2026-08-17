@@ -40,7 +40,10 @@ class MLP(hk.Module):
     for i in range(len(hidd_size)-1):
         mlp.append(lblock(hidd_size[i], activation[0]))
         mlp.append(activation_fu(activation[0]))
-        mlp.append(hk.Linear(hidd_size[i+1]))
+        if i == len(hidd_size) - 2:
+            mlp.append(hk.Linear(hidd_size[i+1], w_init=hk.initializers.Constant(0.0), b_init=hk.initializers.Constant(0.0)))
+        else:
+            mlp.append(hk.Linear(hidd_size[i+1]))
     if activation[1]:
         mlp.append(activation_fu(activation[1]))
     self.mlp = hk.Sequential(mlp)

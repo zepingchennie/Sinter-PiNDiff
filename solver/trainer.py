@@ -45,7 +45,7 @@ class Trainer(MultiCVI_Solver,
             
         # else:
         #     num_cases = 1
-        num_cases = 2
+        num_cases = 3
         if 'ND' in args['ExpData_name']:
             self.plot_pred = jax.tree_util.Partial(plot_pred_ExpObs_ND, num_cases=num_cases)
         elif 'Laha' in args['ExpData_name']:
@@ -77,7 +77,7 @@ class Trainer(MultiCVI_Solver,
         loss, (Datat,err)  = value 
 
         grads['Phy'] = jax.tree_util.tree_map(lambda g, m: g*m, grads['Phy'], mask_ud)
-        grads['UQ']  = jax.tree_util.tree_map(lambda g: jnp.clip(g, a_min=-.1, a_max=.1), grads['UQ'])
+        grads['UQ']  = jax.tree_util.tree_map(lambda g: jnp.clip(g, min=-.1, max=.1), grads['UQ'])
 
         for var in self.var_list:
             params, opt_state = self.Par_update_para(params,grads, opt_state, var=self.var_list[var])
@@ -133,13 +133,18 @@ class Trainer(MultiCVI_Solver,
             params, opt_state, batch_loss, batch_Datamt, batch_err  = self.update_vmap(params,opt_state,mini_batch_ICBC,mini_batch_exp)
             loss += batch_loss
             err  = {key: err[key] +  batch_err[key] for key in batch_err.keys()}
-            Datamt = {k:batch_Datamt[k] for k in ['D_rho','k_g','Mass','C0','Temperature','density','gbl_porosity', 'gbl_density','grain','porosity','Error','time','J','SIF']}
+            Datamt = {k:batch_Datamt[k] for k in ['D0_param','Q_rho_param','k0_param','Q_G_param','D_rho','k_g','Mass','C0','Temperature','density','gbl_porosity', 'gbl_density','grain','porosity','Error','time','J','SIF','ramp_rate']}
                 
             sort_idx = loss.argsort()
             # Print Error
-            print(epoch,"|", loss[sort_idx[0]],loss[sort_idx[-1]],"|", 
-                  err['err_rho'][sort_idx[-1]],err['err_grain'][sort_idx[-1]],"|", 
-                   jnp.mean(Datamt['density'][:,-1,-1]), jnp.mean(Datamt['grain'][:,-1,-1]))
+            print(
+                f"{epoch} | "
+                f"{loss[sort_idx[0]]:.3e} {loss[sort_idx[-1]]:.3e} | "
+                f"rho: {err['err_rho'][sort_idx[-1]]:.3e} "
+                f"grain: {err['err_grain'][sort_idx[-1]]:.3e} | "
+                f"{jnp.mean(Datamt['density'][:,-1,-1]):.3e} "
+                f"{jnp.mean(Datamt['grain'][:,-1,-1]):.3e}"
+            )
             TrainLossStore.append(loss)
             
             if jnp.max(Datamt['Error']) > 1e-1: 
@@ -158,7 +163,7 @@ class Trainer(MultiCVI_Solver,
                 Datat = PyTree.extract(Datamt, n=0)
                 Datat['grid_x']=Data_IC_BC['grid_r']
                 Datat['grid_z']=Data_IC_BC['grid_z']
-                plot_1D_T(args,Datat, tsteps=6, case=0)
+                # plot_1D_T(args,Datat, tsteps=6, case=0)
                        
 
         

@@ -89,7 +89,7 @@ def plot_pred_ExpObs_ND(epoch, args, params, Datamt, Data_exp,num_cases, replace
     D_rho_unit = 1e18
     k_g_unit = 1e18
     grain_unit = 1e9
-    density_unit = 1e-3
+    density_unit = 100 #1e-3
     temperature_unit = -273
     Datamt_plot = Datamt.copy()
     Datamt_plot['D_rho']   *= D_rho_unit
@@ -100,7 +100,7 @@ def plot_pred_ExpObs_ND(epoch, args, params, Datamt, Data_exp,num_cases, replace
     mu  = jax.tree_util.tree_map(lambda x: jnp.mean(x, axis=0), Datamt_plot)
     std = jax.tree_util.tree_map(lambda x: jnp.std(x, axis=0),  Datamt_plot)
     cases = jnp.arange(min(len(Data_exp['case_list']), num_cases))
-
+    # cases = cases.at[-1].set(-1)
     for case in cases:
         plt.close("all")
         plt.rcParams['font.size'] = fontsize
@@ -138,38 +138,12 @@ def plot_pred_ExpObs_ND(epoch, args, params, Datamt, Data_exp,num_cases, replace
                 mu['density'][:,case,idx[0],idx[1]]-std_ord*std['density'][:,case,idx[0],idx[1]], 
                 mu['density'][:,case,idx[0],idx[1]]+std_ord*std['density'][:,case,idx[0],idx[1]], color=clr[i], alpha=.15)
                
-        # for i, p in enumerate([0]):
-        #     caseE  = int(case) #str(p)
-        #     caseM  = int(case) #i
-        #     ax[0,2].plot(mu['time'],mu['Mass'][:,caseM,0]*1e6,clr[2])
-        #     ax[0,2].fill_between(mu['time'], 
-        #         # Aletoric
-        #         # mu['Mass'][:,caseM,0]-std_ord*(std['Mass'][:,caseM,0]+Ale_std), 
-        #         # mu['Mass'][:,caseM,0]+std_ord*(std['Mass'][:,caseM,0]+Ale_std), color=clr[i], alpha=.15)
-        #         # MSE
-        #         mu['Mass'][:,caseM,0]*1e6-std_ord*(std['Mass'][:,caseM,0]*1e6), 
-        #         mu['Mass'][:,caseM,0]*1e6+std_ord*(std['Mass'][:,caseM,0]*1e6), color=clr[2], alpha=.15)
-            
-
         # plot Exp data
         case_name = Data_exp['case_list'][case]
-        # for case_name in list(Data_exp['case_list']):
-
-        time_f = get_time_ramp(Data_exp,case_name) + Data_exp[case_name]['time_hold']
         markersize=10
-        ax[1,2].plot([0,time_f],[Data_exp[case_name]['rho_0']*density_unit,Data_exp[case_name]['rho_f']*density_unit],'^'+clr[2],markersize=markersize)
-        if 'grain_f' in Data_exp[case_name].keys():
-            ax[1,1].plot([0],[Data_exp[case_name]['grain_0']*grain_unit],'^'+clr[2],markersize=markersize)
-            ax[1,1].plot(time_f,[Data_exp[case_name]['grain_f']*grain_unit],'^'+clr[2],markersize=markersize)
-            # ax[1,1].errorbar(time_f,Data_exp[case_name]['grain_f']*grain_unit,yerr=[[1.e2],[1.e2]],fmt='^'+clr[2],ecolor='grey',capsize=5,markeredgewidth=1.5,markersize=markersize)
-
-        # case_name = list(Data_exp['case_list'])[case+1]
-        # ax[0,2].plot(Data_exp[case_name]['Mass_t'][:,0],Data_exp[case_name]['Mass_t'][:,1]*1e6,'^'+clr[2])
-        # time_f = get_time_ramp(Data_exp,case_name) + Data_exp[case_name]['time_hold']
-        # ax[1,2].plot([0,time_f],[Data_exp[case_name]['rho_0']/1e3,Data_exp[case_name]['rho_f']/1e3],'^'+clr[2])
-        # if 'grain_f' in Data_exp[case_name].keys():
-        #     ax[1,1].plot([0],[Data_exp[case_name]['grain_0']*1.e9],'^'+clr[2])
-        #     ax[1,1].errorbar(time_f,Data_exp[case_name]['grain_f']*1.e9,yerr=[[1.e2],[1.e2]],fmt='^'+clr[2],ecolor='grey',capsize=5,markeredgewidth=1.5)
+        ax[1,2].plot(Data_exp[case_name]['rho_t'][:,0],Data_exp[case_name]['rho_t'][:,1]*density_unit,'^'+clr[2],markersize=markersize)
+        if 'grain_0' in Data_exp[case_name].keys():
+            ax[1,1].plot(Data_exp[case_name]['grain_t'][:,0],Data_exp[case_name]['grain_t'][:,1]*grain_unit,'^'+clr[2],markersize=markersize)
 
         ax[0,0].set_xlabel('Time, Sec')
         ax[0,1].set_xlabel('Time, Sec')
@@ -185,12 +159,11 @@ def plot_pred_ExpObs_ND(epoch, args, params, Datamt, Data_exp,num_cases, replace
         ax[1,0].set_ylabel(r'$k_{g}, nm^2$/s')
         ax[1,1].set_ylabel('Grain size, nm')
         # ax[1,1].set_ylabel('Porosity')
-        ax[1,2].set_ylabel(r'Density, g/cm$^3$') 
+        # ax[1,2].set_ylabel(r'Density, g/cm$^3$') 
+        ax[1,2].set_ylabel(r'Density (%)') 
 
         plt.tight_layout()
-        case_str =  ' T = ' + str(int(mu['Temperature'][-1,case,0,0]+temperature_unit)) +'C | '+\
-              'Hold Time = ' + str(int(Data_exp[case_name]['time_hold']))  +' | '+\
-                  'Ramp Rate = ' + str(int(Data_exp[case_name]['ramp_rate']))
+        case_str =  ' T = ' + str(int(mu['Temperature'][-1,case,0,0]+temperature_unit)) +'C | '+'Ramp Rate = ' + str(int(Data_exp[case_name]['ramp_rate']))
         fig.suptitle('epoch = '+str(epoch) +' | '+ case_str, )
         plt.subplots_adjust(top=0.9)
         if args['train_model'] == True:
@@ -208,8 +181,8 @@ def plot_pred_ExpObs_Laha(epoch, args, params, Datamt, Data_exp,num_cases, repla
     std_ord = 3
 
     time_unit = 1/60
-    D_rho_unit = 1e14
-    k_g_unit = 1e14
+    D_rho_unit = 1e12
+    k_g_unit = 1e12
     grain_unit = 1e6
     density_unit = 1e-3
     temperature_unit = -273

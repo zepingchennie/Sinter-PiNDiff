@@ -209,11 +209,10 @@ def dummy_scan_fu(f, init, length):
     return jax.lax.scan(scan_fu, init=init, xs=None, length=length)[0]
 
 
-@jax.jit
+import functools
+@functools.partial(jax.jit, static_argnums=(1,))
 def get_params(params, name):
     return abs(params['Phy']['value'][name]) *10**(params['Phy']['order'][name])
-    # x = params['Phy']['value'][name]
-    # return (10*jax.nn.sigmoid(x)+0.1) *10**(params['Phy']['order'][name])
 
 # @jax.jit
 def get_Mass(Data, scx, scz):
