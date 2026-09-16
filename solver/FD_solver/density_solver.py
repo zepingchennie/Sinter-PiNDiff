@@ -9,7 +9,7 @@ from jax import vmap, lax
 class Density_Solver:
     def get_density_dot(self, params, Data):
         grain = Data['grain']
-        num = Data['C0'] * Data['D_rho'] * Data['SIF']
+        num = Data['C0'] * Data['D_rho'] * jnp.tanh((1.0 - Data['density']) / 0.05)
         den = jnp.power(grain, Data['m']) * Data['Ru'] * Data['Temperature']
         rdensity_dot = num / den
         return rdensity_dot
@@ -20,4 +20,4 @@ class Density_Solver:
         return density
         
     def stepintime_density(self, params,Data):
-        return self.Euiler_step_density(params,Data)
+        return self.Euiler_step_density(params,Data)    

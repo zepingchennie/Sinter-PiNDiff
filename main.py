@@ -44,7 +44,6 @@ else:
             params = ccc.test(args,argsn, params)
     else:
         params = ccc.gen_syn_data(args,argsn, params)
-    # PostProcessor(ccc, args,argsn, params)
 
 endtime = time.time()
 print("time = ",time.strftime("%H:%M:%S", time.gmtime(endtime - starttime)))

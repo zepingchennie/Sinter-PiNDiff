@@ -8,8 +8,8 @@ from tqdm import tqdm
 from functools import partial
 from jax import value_and_grad
 
-from solver.cvi_solver import CVI_Solver
-from solver.multi_cvi_solver import MultiCVI_Solver
+from solver.sintering_solver import Sintering_Solver
+from solver.multi_sintering_solver import MultiSintering_Solver
 from solver.labels import label_data_n_loss
 from solver.optimizer import optimize
 from utils.utils import PyTree
@@ -20,10 +20,10 @@ from utils.post_val import plot_valid_molarity, plot_val_Benzinger_Mass
 
 from utils.jaxinterp2d import interp2d
 
-class Optimizer(MultiCVI_Solver):
+class Optimizer(MultiSintering_Solver):
 
     def __init__(self, args,models,opt_fu) -> None:
-        MultiCVI_Solver.__init__(self, args,models)
+        MultiSintering_Solver.__init__(self, args,models)
         # label_data_n_loss.__init__(self, args)
 
         self.models_key = jax.tree_util.tree_map(lambda x: 0, models)
@@ -62,15 +62,15 @@ class Optimizer(MultiCVI_Solver):
 
     @partial(jax.jit, static_argnums=(0,))
     def pred_fu(self,params, Data_IC_BC):
-        # Datat = self.multi_cvi_solver_debug(params, Data_IC_BC)
-        Datat = self.multi_cvi_scan(params, Data_IC_BC)
+        # Datat = self.multi_sintering_solver_debug(params, Data_IC_BC)
+        Datat = self.multi_sintering_scan(params, Data_IC_BC)
 
         return Datat
 
     def loss_fu(self,param_IC_BC,params,argsn,Diff_IC_BC_func):
         Data_IC_BC = Diff_IC_BC_func(param_IC_BC)
-        # Datat = self.multi_cvi_solver_debug(params, Data_IC_BC)
-        Datat = jax.vmap(self.multi_cvi_scan,in_axes=(PyTree.set_val(params, val=0),PyTree.set_val(Data_IC_BC, val=None)),
+        # Datat = self.multi_sintering_solver_debug(params, Data_IC_BC)
+        Datat = jax.vmap(self.multi_sintering_scan,in_axes=(PyTree.set_val(params, val=0),PyTree.set_val(Data_IC_BC, val=None)),
                          out_axes=PyTree.set_val(Data_IC_BC['store_keys'], val=0))(params, Data_IC_BC)
         err = -self.target_max(Datat,Data_IC_BC)
         return err, (Datat,err)
@@ -87,7 +87,7 @@ class Optimizer(MultiCVI_Solver):
     
     def transfer2last_grid(self, Datamt, exp=False):
 
-        Grid = self.get_MultiCVI_grid()
+        Grid = self.get_MultiSintering_grid()
 
         # interp2di     = jax.tree_util.Partial(interp2d, x,y, xp, yp,zp)
         # interp2D_vmap = jax.vmap(interp2di, in_axes=(None,None,None,None, 0), out_axes=(0))
@@ -210,7 +210,7 @@ class Optimizer(MultiCVI_Solver):
         Data_IC_BC     = self.get_IC_BC(argsn, Data_exp = mini_receipe_IC_BC)
         D_IC_BC_tree   = PyTree.set_val(Data_IC_BC, val=None)
         Datat_tree     = PyTree.set_val(Data_IC_BC['store_keys'], val=0)
-        multi_cvi_vmap = jax.vmap(self.pred_fu, in_axes=(params_tree, D_IC_BC_tree), out_axes=(Datat_tree))
+        multi_sintering_vmap = jax.vmap(self.pred_fu, in_axes=(params_tree, D_IC_BC_tree), out_axes=(Datat_tree))
 
         Datamt = []
         total_bytes = 0
@@ -220,7 +220,7 @@ class Optimizer(MultiCVI_Solver):
             mini_receipe_IC_BC = {int(i): receipe_IC_BC[int(idx)] for i,idx in enumerate(mini_idx)}
             mini_receipe_IC_BC['case_list'] = list(mini_receipe_IC_BC.keys())
             mini_batch_ICBC = self.get_IC_BC(argsn, Data_exp = mini_receipe_IC_BC)
-            batch_Datamt = multi_cvi_vmap(params,mini_batch_ICBC)
+            batch_Datamt = multi_sintering_vmap(params,mini_batch_ICBC)
             Datamt_save = {'Mass':         jax.device_get(batch_Datamt['Mass'][:,-1,:,0]),
                             'porosity':    jax.device_get(batch_Datamt['porosity'][:,-1,:,:,:]),
                             'P_partial':   jax.device_get(batch_Datamt['P_partial'][:,-1,:,:,0,0]),
@@ -246,8 +246,8 @@ class Optimizer(MultiCVI_Solver):
         mini_batch_ICBC = self.get_IC_BC(argsn, Data_exp = mini_receipe_IC_BC)
         D_IC_BC_tree    = PyTree.set_val(mini_batch_ICBC, val=None)
         Datat_tree      = PyTree.set_val(Data_IC_BC['store_keys'], val=0)
-        multi_cvi_vmap  = jax.vmap(self.pred_fu, in_axes=(params_tree, D_IC_BC_tree), out_axes=(Datat_tree))
-        batch_Datamt    = multi_cvi_vmap(params,mini_batch_ICBC)
+        multi_sintering_vmap  = jax.vmap(self.pred_fu, in_axes=(params_tree, D_IC_BC_tree), out_axes=(Datat_tree))
+        batch_Datamt    = multi_sintering_vmap(params,mini_batch_ICBC)
         Datamt_save = {'Mass':         jax.device_get(batch_Datamt['Mass'][:,-1,:,0]),
                         'porosity':    jax.device_get(batch_Datamt['porosity'][:,-1,:,:,:]),
                         'P_partial':   jax.device_get(batch_Datamt['P_partial'][:,-1,:,:,0,0]),

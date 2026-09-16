@@ -114,13 +114,13 @@ class gridCylindrical2D():
 class grid(gridCartesian, 
            gridCylindrical,
            gridCylindrical2D):
-    def __init__(self, args,iCVI) -> None:
+    def __init__(self, args,iSintering) -> None:
 
         if args['grid_type'] =='Cylindrical2D':
             gridCylindrical2D.__init__(self,    args['nx'],       args['ny'],       args['nz'], 
-                                                args['lx'][iCVI], args['ly'][iCVI], args['lz'][iCVI])
+                                                args['lx'][iSintering], args['ly'][iSintering], args['lz'][iSintering])
         elif args['grid_type'] =='Cartesian':
             gridCartesian.__init__(self,        args['nx'],       args['ny'],       args['nz'], 
-                                                args['lx'][iCVI], args['ly'][iCVI], args['lz'][iCVI])
+                                                args['lx'][iSintering], args['ly'][iSintering], args['lz'][iSintering])
     
 

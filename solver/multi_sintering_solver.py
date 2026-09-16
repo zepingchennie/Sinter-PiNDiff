@@ -3,26 +3,26 @@ import pickle, copy
 import pandas as pd 
 import jax
 import jax.numpy as jnp
-from solver.cvi_solver import CVI_Solver
+from solver.sintering_solver import Sintering_Solver
 
 from utils.jaxinterp2d import interp2d
 
-class MultiCVI_Solver():
+class MultiSintering_Solver():
 
     def __init__(self, args,models) -> None:
         
         if args['grid_type'] =='Cylindrical2D':
             assert(len(args['lx']) == len(args['lz'])), "the number of geom in lx and lz should be same" 
         assert(len(args['nSec']) <= len(args['lx'])), "the len of nSec <= args['lx'] and args['lz']" 
-        self.nCVI = len(args['nSec'])
-        self.CVI = []
-        for iCVI in range(self.nCVI):
-            self.CVI.append(CVI_Solver(args,models,iCVI))
+        self.nSintering = len(args['nSec'])
+        self.Sintering = []
+        for iSintering in range(self.nSintering):
+            self.Sintering.append(Sintering_Solver(args,models,iSintering))
         
         self.interp2D_vmap = jax.vmap(interp2d, in_axes=(None,None,None,None, 0), out_axes=(0))                     
 
-    def get_MultiCVI_grid(self):
-        return [self.CVI[iCVI].Grid_var for iCVI in range(self.nCVI)]
+    def get_MultiSintering_grid(self):
+        return [self.Sintering[iSintering].Grid_var for iSintering in range(self.nSintering)]
 
     def get_IC_BC(self, argsn, Data_exp = None):
         # synthetic
@@ -30,10 +30,10 @@ class MultiCVI_Solver():
             T  = argsn['Temperature']
             Pt = argsn['P_total']
             Px = argsn['P_partial']
-            # Data = {**argsn, **self.CVI[0].Grid}
+            # Data = {**argsn, **self.Sintering[0].Grid}
             Data = {**argsn}
-            Data.update(self.CVI[0].Grid_var)
-            Data.update(self.CVI[0].CVI_var)
+            Data.update(self.Sintering[0].Grid_var)
+            Data.update(self.Sintering[0].Sintering_var)
 
             Data['batch'] = len(T)*len(Pt)*len(Px)
             
@@ -51,8 +51,8 @@ class MultiCVI_Solver():
             Data['density'] = jnp.ones([Data['batch'], *Data['grid_shape']])*Data['density_IC']
         else:
             Data = {**argsn}
-            Data.update(self.CVI[0].Grid_var)
-            Data.update(self.CVI[0].CVI_var)
+            Data.update(self.Sintering[0].Grid_var)
+            Data.update(self.Sintering[0].Sintering_var)
 
             Data['batch'] = len(Data_exp['case_list'])
         
@@ -62,6 +62,8 @@ class MultiCVI_Solver():
             T_hold1 = []
             ramp_rate1 = []
             time_hold1 = []
+            x_dopant = []
+            x_base = []
             Data['D_rho']       = jnp.ones([Data['batch'], *Data['grid_shape']])
             Data['grain']       = jnp.ones([Data['batch'], *Data['grid_shape']]) * Data['grain0']
             Data['C0']          = jnp.ones([Data['batch'], *Data['grid_shape']])
@@ -72,10 +74,11 @@ class MultiCVI_Solver():
             for i,case in enumerate(Data_exp['case_list']):   
                 # Temperature1.append(298.*jnp.ones(Data['grid_shape']))
                 ramp_rate1.append(Data_exp[case]['ramp_rate']*jnp.ones(Data['grid_shape']))
-                # Laha
                 if Data_exp[case]['ramp_rate'] == 0:
                     Temperature1.append(Data_exp[case]['Temperature']*jnp.ones(Data['grid_shape'])+273)
                     T_hold1.append(Data_exp[case]['Temperature']*jnp.ones(Data['grid_shape'])+273)
+                    x_dopant.append(Data_exp[case]['x_dopant']*jnp.ones(Data['grid_shape']))
+                    x_base.append(Data_exp[case]['x_base']*jnp.ones(Data['grid_shape']))
                 # ND
                 else:
                     Temperature1.append((Data_exp[case]['Temperature']*0+298)*jnp.ones(Data['grid_shape']))
@@ -95,6 +98,8 @@ class MultiCVI_Solver():
         Data['ramp_rate']   = jnp.array(ramp_rate1)
         Data['T_hold']      = jnp.array(T_hold1)
         Data['porosity']    = jnp.copy(Data['porosity_IC'])
+        Data['x_dopant']    = jnp.array(x_dopant)
+        Data['x_base']      = jnp.array(x_base)
    
    
         # ====== STATE you add once at t=0 ======
@@ -123,21 +128,21 @@ class MultiCVI_Solver():
         return Data
 
 
-    def multi_cvi_scan(self, params,Data_IC_BC):
+    def multi_sintering_scan(self, params,Data_IC_BC):
         
-        Datat = self.CVI[0].cvi_solver_scan(params,Data_IC_BC)
-        for iCVI in range(1,self.nCVI):
-            # Data_IC_BC = self.update_IC_BC(Data_IC_BC, Datat, iCVI)
-            Datat_next = self.CVI[iCVI].cvi_solver_scan(params,Data_IC_BC)
+        Datat = self.Sintering[0].sintering_solver_scan(params,Data_IC_BC)
+        for iSintering in range(1,self.nSintering):
+            # Data_IC_BC = self.update_IC_BC(Data_IC_BC, Datat, iSintering)
+            Datat_next = self.Sintering[iSintering].sintering_solver_scan(params,Data_IC_BC)
             for key in list(Data_IC_BC['store_keys'].keys()):
                 Datat[key] = jnp.concatenate((Datat[key],Datat_next[key]))
         return Datat
     
-    def multi_cvi_solver_debug(self, params,Data_IC_BC):
-        Datat = self.CVI[0].cvi_solver_debug(params,Data_IC_BC)
-        for iCVI in range(1,self.nCVI):
-            # Data_IC_BC = self.update_IC_BC(Data_IC_BC, Datat, iCVI)
-            Datat_next = self.CVI[iCVI].cvi_solver_debug(params,Data_IC_BC)
+    def multi_sintering_solver_debug(self, params,Data_IC_BC):
+        Datat = self.Sintering[0].sintering_solver_debug(params,Data_IC_BC)
+        for iSintering in range(1,self.nSintering):
+            # Data_IC_BC = self.update_IC_BC(Data_IC_BC, Datat, iSintering)
+            Datat_next = self.Sintering[iSintering].sintering_solver_debug(params,Data_IC_BC)
             for key in list(Data_IC_BC['store_keys'].keys()):
                 Datat[key] = jnp.concatenate((Datat[key],Datat_next[key]))
         

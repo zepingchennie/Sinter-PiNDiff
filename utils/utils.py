@@ -101,7 +101,15 @@ class EmbeddingParser(argparse.ArgumentParser):
         #     print('devise not assigned')
         # os.system("export XLA_PYTHON_CLIENT_PREALLOCATE=false")
 
-        args['out_dir']  = os.path.join(HOME, "output"+"/output_"+args['outFile_name'])
+        script_name = os.path.basename(sys.argv[0]).replace('.py', '')
+        if script_name == 'main_mlp':
+            model_name = 'MLP'
+        elif script_name == 'main_resnet':
+            model_name = 'ResNet'
+        else:
+            model_name = 'PiNDiff'
+
+        args['out_dir']  = os.path.join(HOME, "output"+"/output_"+model_name+"_"+args['outFile_name'])
         args['plot_dir'] = os.path.join(args['out_dir'], "plots")
         args['pred_dir'] = os.path.join(args['out_dir'], "plots", "prediction")
         args['val_dir']  = os.path.join(args['out_dir'], "plots", "validation")

@@ -92,7 +92,8 @@ class C0_solver():
         geometric factors depend on the grain size and shape
         '''
         # Grain-boundary diffusion
-        V_m = Data['M_ThO2'] / Data['rho_ThO2']
+        V_m = Data['M_base'] / Data['rho_base']
+        # V_m = Data['M_ThO2'] / Data['rho_ThO2']
         # atomic_vol = V_m / Data['N_A']
         # C0 = atomic_vol
         C0 = V_m
@@ -110,10 +111,11 @@ class SIF_solver():
 
     @partial(jax.jit, static_argnums=(0,))
     def SIF_analytical(self, params,Data):
-        rho = jnp.clip(Data['density'], 0.01, 0.999)
-        SIF = jnp.sqrt(1-rho)
-        # SIF = (1-rho)
-        return SIF
+        # rho = jnp.clip(Data['density'], 0.01, 0.999)
+        # SIF = jnp.sqrt(1-rho)
+        # # SIF = (1-rho)
+        # return SIF
+        return Data['density']*0.
     
     @partial(jax.jit, static_argnums=(0,))
     def SIF_NN(self, params,Data):

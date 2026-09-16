@@ -23,8 +23,6 @@ class MLP_Net():
         rho = jnp.expand_dims(Data['density']/params['norm']['density_order'],-1)
         x = jnp.concatenate((s,rho), axis=-1)
 
-        # x = jnp.expand_dims(Data['density']/params['norm']['density_order'],-1)
-
         y = self.SIFModel.apply(params['NN']['value']['SIF'], None,  x)
         y = y.reshape(x.shape[:-1])
         # y = jax.nn.sigmoid(y)

@@ -8,8 +8,8 @@ import pickle
 from functools import partial
 from jax import value_and_grad
 from jax import make_jaxpr
-from solver.cvi_solver import CVI_Solver
-from solver.multi_cvi_solver import MultiCVI_Solver
+from solver.sintering_solver import Sintering_Solver
+from solver.multi_sintering_solver import MultiSintering_Solver
 from solver.labels import label_data_n_loss
 from solver.optimizer import optimize
 from utils.utils import PyTree
@@ -19,11 +19,11 @@ from utils.post_val import plot_valid_molarity, plot_val_Benzinger_Mass
 
 from utils.jaxinterp2d import interp2d
 
-class Trainer(MultiCVI_Solver,
+class Trainer(MultiSintering_Solver,
               label_data_n_loss):
 
     def __init__(self, args,models,opt_fu) -> None:
-        MultiCVI_Solver.__init__(self, args,models)
+        MultiSintering_Solver.__init__(self, args,models)
         label_data_n_loss.__init__(self, args)
 
         self.models_key = jax.tree_util.tree_map(lambda x: 0, models)
@@ -50,7 +50,11 @@ class Trainer(MultiCVI_Solver,
             self.plot_pred = jax.tree_util.Partial(plot_pred_ExpObs_ND, num_cases=num_cases)
         elif 'Laha' in args['ExpData_name']:
             self.plot_pred = jax.tree_util.Partial(plot_pred_ExpObs_Laha, num_cases=num_cases)
-
+        elif 'Han' in args['ExpData_name']:
+            self.plot_pred = jax.tree_util.Partial(plot_pred_ExpObs_Laha, num_cases=num_cases)
+        elif 'Gupta' in args['ExpData_name']:
+            self.plot_pred = jax.tree_util.Partial(plot_pred_ExpObs_Laha, num_cases=num_cases)
+            # self.plot_pred = jax.tree_util.Partial(plot_pred_ExpObs_Gupta, num_cases=num_cases)
 
     def update_para_fu(self,params,grads, opt_state,opt_fu, var):
         var = list(var.keys())
@@ -61,7 +65,7 @@ class Trainer(MultiCVI_Solver,
 
     @partial(jax.jit, static_argnums=(0,))
     def loss_fu(self,params,argsn, Data_IC_BC,Data_Exp):
-        Datat = self.multi_cvi_scan(params, Data_IC_BC)
+        Datat = self.multi_sintering_scan(params, Data_IC_BC)
         err   = self.err_with_observables(params, Datat,Data_Exp)
         err['L2_reg'] = 0
         for key in list(self.models_key.keys()):
@@ -133,7 +137,7 @@ class Trainer(MultiCVI_Solver,
             params, opt_state, batch_loss, batch_Datamt, batch_err  = self.update_vmap(params,opt_state,mini_batch_ICBC,mini_batch_exp)
             loss += batch_loss
             err  = {key: err[key] +  batch_err[key] for key in batch_err.keys()}
-            Datamt = {k:batch_Datamt[k] for k in ['D0_param','Q_rho_param','k0_param','Q_G_param','D_rho','k_g','Mass','C0','Temperature','density','gbl_porosity', 'gbl_density','grain','porosity','Error','time','J','SIF','ramp_rate']}
+            Datamt = {k:batch_Datamt[k] for k in ['D0_param','Q_rho_param','k0_param','Q_G_param','D_rho','k_g','Mass','C0','Temperature','density','gbl_porosity', 'gbl_density','grain','porosity','Error','time','J','SIF','ramp_rate','x_dopant','x_base']}
                 
             sort_idx = loss.argsort()
             # Print Error
@@ -185,7 +189,7 @@ class Trainer(MultiCVI_Solver,
     
     def transfer2last_grid(self, Datamt, exp=False):
 
-        Grid = self.get_MultiCVI_grid()
+        Grid = self.get_MultiSintering_grid()
 
         # interp2di     = jax.tree_util.Partial(interp2d, x,y, xp, yp,zp)
         # interp2D_vmap = jax.vmap(interp2di, in_axes=(None,None,None,None, 0), out_axes=(0))
@@ -247,8 +251,8 @@ class Trainer(MultiCVI_Solver,
         else:
             Data_IC_BC   = self.get_IC_BC(argsn)
             
-        # Datat = self.cvi_solver(params, Data_IC_BC)
-        Datat = self.multi_cvi_solver(params, Data_IC_BC)
+        # Datat = self.sintering_solver(params, Data_IC_BC)
+        Datat = self.multi_sintering_solver(params, Data_IC_BC)
         Datat['Mass_obs'] = Datat['Mass'] + obs_noise*jax.random.normal(jax.random.PRNGKey(int(time.time())), shape=Datat['Mass'].shape)
         self.save_data(args, Datat, name=name)
 

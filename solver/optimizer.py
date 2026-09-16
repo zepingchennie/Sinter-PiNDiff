@@ -10,7 +10,7 @@ from sklearn.gaussian_process.kernels import RBF
 from sklearn.gaussian_process import GaussianProcessRegressor
 
 from solver.labels import label_data_n_loss
-from solver.multi_cvi_solver import MultiCVI_Solver
+from solver.multi_sintering_solver import MultiSintering_Solver
 from utils.utils import PyTree
 from utils.post_pred import *
 from utils.post import plot_1D
@@ -102,10 +102,10 @@ class Optimizer():
                 Data_tree   = PyTree.set_val(Data, val=None)
                 Data_IC_BC  = self.train.get_IC_BC(argsn)
                 Datat_tree  = PyTree.set_val(Data_IC_BC['store_keys'], val=0)
-                Datamt = jax.vmap(self.train.multi_cvi_scan, in_axes=(params_tree, Data_tree), out_axes=(Datat_tree))(params, Data)
+                Datamt = jax.vmap(self.train.multi_sintering_scan, in_axes=(params_tree, Data_tree), out_axes=(Datat_tree))(params, Data)
                 Datat = PyTree.extract(Datamt, n=0)
             else:
-                Datat = self.train.multi_cvi_scan(params, Data)
+                Datat = self.train.multi_sintering_scan(params, Data)
 
             next_OptCond = self.acquisition_fu(y_mean2, y_std2, X2)
             self.add_opt_data(args, Datat, name, add_OptCond = next_OptCond)

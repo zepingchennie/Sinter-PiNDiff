@@ -16,10 +16,10 @@ def PostProcessor(ccc, args,argsn, params):
         Data_tree   = PyTree.set_val(Data, val=None)
         Data_IC_BC  = ccc.get_IC_BC(argsn,Data_exp = Data_exp)
         Datat_tree  = PyTree.set_val(Data_IC_BC['store_keys'], val=0)
-        Datamt = jax.vmap(ccc.multi_cvi_scan, in_axes=(params_tree, Data_tree), out_axes=(Datat_tree))(params, Data)
+        Datamt = jax.vmap(ccc.multi_sintering_scan, in_axes=(params_tree, Data_tree), out_axes=(Datat_tree))(params, Data)
         Datat = PyTree.extract(Datamt, n=0)
     else:
-        Datat = ccc.multi_cvi_scan(params, Data)
+        Datat = ccc.multi_sintering_scan(params, Data)
 
     Datat['grid_x']=Data['grid_r']
     Datat['grid_z']=Data['grid_z']

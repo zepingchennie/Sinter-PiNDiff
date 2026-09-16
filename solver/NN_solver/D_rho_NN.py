@@ -24,11 +24,17 @@ class MLP_Net():
 
     def apply(self,params,Data,Deff):
         T = jnp.expand_dims(Data['Temperature']/params['norm']['T_order'],-1)    
-        T_r = jnp.expand_dims(jnp.log10(Data['ramp_rate']/params['norm']['ramp_order']),-1)    
-        log_Deff = jnp.expand_dims(jnp.log10(jnp.maximum(Deff, 1e-50)),-1)
-        x = jnp.concatenate((T,T_r,log_Deff), axis=-1)
+        rho = jnp.expand_dims(Data['density']/params['norm']['density_order'],-1)    
+        if self.input_size == 4:
+            x_dopant = jnp.expand_dims(Data['x_dopant']/params['norm']['x_dopant_order'],-1)    
+            x_base = jnp.expand_dims(Data['x_base']/params['norm']['x_base_order'],-1)    
+            x = jnp.concatenate((T, rho, x_dopant, x_base), axis=-1)
+        else:
+            x = jnp.concatenate((T, rho), axis=-1)
 
         y = self.DbinModel.apply(params['NN']['value']['D_rho'], None,  x)
         y = y.reshape(x.shape[:-1])
-        y = jax.nn.softplus(y + 0.5413) * jnp.maximum(Deff, 1e-50)
+
+        y = jnp.exp(-jax.nn.leaky_relu(y, negative_slope=0.5)) *10** Data['D_NN_order']
+
         return y

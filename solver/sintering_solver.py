@@ -13,7 +13,7 @@ from utils.utils import get_Mass, get_gbl_porosity, get_params
 
 
 
-class CVI_Solver(grid,
+class Sintering_Solver(grid,
                 Density_Solver,
                 Grain_Solver,
                 Porosity_Solver,
@@ -22,8 +22,8 @@ class CVI_Solver(grid,
                 SIF_solver,
                 C0_solver):
 
-    def __init__(self, args,models,iCVI) -> None:
-        grid.__init__(self, args,iCVI)
+    def __init__(self, args,models,iSintering) -> None:
+        grid.__init__(self, args,iSintering)
         Density_Solver.__init__(self)
         Grain_Solver.__init__(self)
         Diffusion_rho_Coeff.__init__(self, args,models)
@@ -34,16 +34,16 @@ class CVI_Solver(grid,
         assert(args['sample_cutx'][-1] == args['nx']), 'sample_cutx != nx'
         assert(args['sample_cutz'][-1] == args['nz']), 'sample_cutz != nz'
 
-        self.iCVI = iCVI
+        self.iSintering = iSintering
         self.get_Mass = jax.tree_util.Partial(get_Mass, scx=args['sample_cutx'],scz=args['sample_cutz'])
 
-        self.CVI_var = {}
-        ntimes = int(args['nSec'][iCVI]/args['dt'])
-        self.CVI_var['time'] = jnp.arange(ntimes+1)*args['dt'] + sum([0, *args['nSec']][:iCVI+1])
-        self.CVI_var['store_keys']  = { 'C0':0,'grain':0, 'porosity':0, 'density':0, 'D_rho':0, 'k_g':0,
+        self.Sintering_var = {}
+        ntimes = int(args['nSec'][iSintering]/args['dt'])
+        self.Sintering_var['time'] = jnp.arange(ntimes+1)*args['dt'] + sum([0, *args['nSec']][:iSintering+1])
+        self.Sintering_var['store_keys']  = { 'C0':0,'grain':0, 'porosity':0, 'density':0, 'D_rho':0, 'k_g':0,
                                         'D0_param':0, 'Q_rho_param':0, 'k0_param':0, 'Q_G_param':0,
                                         'gbl_porosity':0, 'gbl_density':0, 'Mass':0, 'Error':0, 'time':0,
-                                        'Temperature':0, 'J':0, 'SIF':0,'ramp_rate':0} 
+                                        'Temperature':0, 'J':0, 'SIF':0,'ramp_rate':0,'x_dopant':0,'x_base':0} 
  
         self.mol_iter    = args['mol_iter']
         self.mol_iter_IC = args['mol_iter_IC']
@@ -67,7 +67,7 @@ class CVI_Solver(grid,
 
         return Data, Error
 
-    def cvi_solver_scan(self, params,Data):
+    def sintering_solver_scan(self, params,Data):
         
         @jax.checkpoint
         @jax.jit
@@ -89,7 +89,7 @@ class CVI_Solver(grid,
                      'k0_param':get_params(params,'k0'),
                      'Q_G_param':get_params(params,'Q_G')}   
             
-            for key in list(self.CVI_var['store_keys'].keys()):
+            for key in list(self.Sintering_var['store_keys'].keys()):
                 if key not in store.keys():
                     store[key] = Data[key]
             

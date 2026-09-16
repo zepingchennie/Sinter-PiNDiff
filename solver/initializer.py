@@ -19,24 +19,16 @@ def Initializer(args):
     ############################### NN-Model ################################################
     models = {}
 
+    input_dim = 4 if args.get('ExpData_name') in ['Laha', 'Han'] else 2
+
     if args['learn_Nk_g']:
-        if args['ExpData_name'] == 'Laha':
-            models['k_g'] = kGMLP_Net(layers = [5,32,16,1], dropout_rate = 0.)
-        if args['ExpData_name'] == 'ND':
-            models['k_g'] = kGMLP_Net(layers = [3,64,8,1], dropout_rate = 0.)
-            # models['k_g'] = kGMLP_Net(layers = [2,256,128,1], dropout_rate = 0.)
+        models['k_g'] = kGMLP_Net(layers = [input_dim,32,8,1], dropout_rate = 0.)
 
     if args['learn_ND_rho']:
-        if args['ExpData_name'] == 'Laha':
-            models['D_rho'] = DRHOMLP_Net(layers = [4,32,16,1], dropout_rate = 0.)
-        if args['ExpData_name'] == 'ND':
-            models['D_rho'] = DRHOMLP_Net(layers = [3,64,8,1], dropout_rate = 0.)
-            # models['D_rho'] = DRHOMLP_Net(layers = [1,128,64,1], dropout_rate = 0.)
-
+        models['D_rho'] = DRHOMLP_Net(layers = [input_dim,32,8,1], dropout_rate = 0.)
     
     if args['learn_N_SIF']:
-        if args['ExpData_name'] == 'ND':
-            models['SIF'] = SIFMLP_Net(layers = [2,16,8,1], dropout_rate = 0.)
+        models['SIF'] = SIFMLP_Net(layers = [2,16,8,1], dropout_rate = 0.)
 
 
     ############################### Aleotric UQ #############################################
@@ -61,9 +53,7 @@ def Initializer(args):
 
     #----------------------------- NN -------------------------------------------------
     opt1n  = optax.linear_schedule(init_value=1e-10, end_value=1e-10,transition_steps=0)
-    opt2n  = optax.cosine_decay_schedule(1e-5, decay_steps=args['nepoch'], alpha=1e-4)
-    if args['ExpData_name'] == 'ND':
-        opt2n  = optax.cosine_decay_schedule(1e-2, decay_steps=args['nepoch'], alpha=1e-1)
+    opt2n  = optax.cosine_decay_schedule(1e-2, decay_steps=args['nepoch'], alpha=1e-1)
     opt3n  = optax.join_schedules([opt1n, opt2n], boundaries=[args['train_ord']])
     Nvopt  = optax.adam(learning_rate=opt3n, eps=1e-30)
 
@@ -90,7 +80,6 @@ def Initializer(args):
     Uopt_state = [{'value':{}} for _ in range(args['no_of_models'])]
 
     key = jax.random.PRNGKey(args['seed'])
-    # key, subkey = jax.random.split(key)
     for n in range(args['no_of_models']):
         key, subkey = jax.random.split(key)
 
@@ -123,11 +112,26 @@ def Initializer(args):
 
     #----------------------------------------------------------------------------------
     if args['ExpData_name'] == 'Laha':
-        params_orders = {'T_order': 1e3,#sum(args['Temperature'])/len(args['Temperature']),
+        params_orders = {'T_order': 1e3,
                         'Por_order': 1e-1,
                         'grain_order': 1e-6,
-                        'density_order': 1e4,
-                        'ramp_order': 1e2}
+                        'density_order': 1e0,
+                        'x_dopant_order': 1e1,
+                        'x_base_order': 1e2}
+    if args['ExpData_name'] == 'Han':
+        params_orders = {'T_order': 1e3,
+                        'Por_order': 1e-1,
+                        'grain_order': 1e-6,
+                        'density_order': 1e0,
+                        'x_dopant_order': 1e0,
+                        'x_base_order': 1e2}        
+    if args['ExpData_name'] == 'Gupta':
+        params_orders = {'T_order': 1e3,
+                        'Por_order': 1e-1,
+                        'grain_order': 1e-5,
+                        'density_order': 1e0,
+                        'x_dopant_order': 1e0,
+                        'x_base_order': 1e2}                                            
     if args['ExpData_name'] == 'ND':
         params_orders = {'T_order': 1e3,#sum(args['Temperature'])/len(args['Temperature']),
                         'Por_order': 1e-1,
