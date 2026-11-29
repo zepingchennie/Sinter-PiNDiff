@@ -1,0 +1,57 @@
+---
+# Al-doped ZnO (Han et al. 2001; data: input/han_data.py). Read after input/case_setup.yaml; write floats with a
+# decimal point.
+
+# Spatial grid. Every cell of this 2 x 2 axisymmetric grid holds the same state, so the model is 0-D; the grid sets
+# the layout of the saved outputs. lx (radius) and lz (thickness) [m] enter only the stored Mass and global porosity;
+# ny and ly must be present but are not used.
+grid_type:      Cylindrical2D
+nx:             2
+ny:             0
+nz:             2
+lx:             [[0.,0.0031]]
+ly:             [[],[],[]]
+lz:             [[0.,0.00042]]
+
+nSec:           [28800]               # [s] end of the time grid = last observation (480 min); t0 in case_setup.yaml
+
+outFile_name:   'Han'                 # results: output/output_<Model>_<outFile_name>/
+nepoch:         1000
+
+# Training mode (input/Exp_data_Han/<pkl_name>.pkl, written by input/han_data.py). Test mode rolls out the training
+# and test conditions from the checkpoint of epoch N:
+#   --set train_model=False --set epochstart=N --set pkl_name=case_comb_AlZnO
+train_model:    True
+epochstart:     0                     # > 0: start from checkpoints/Model_epoch<epochstart>.hdf5
+pkl_name:       'case_train_AlZnO'
+
+# ZnO molar volume C0 = M_base/rho_base, the prefactor of the densification rate
+M_base:          0.08138              # [kg/mol] molar mass
+rho_base:        5606                 # [kg/m^3] density of ZnO (5.606 g/cm^3; Han et al. normalize with 5.67 g/cm^3)
+
+# Initial grain size G(t = 0): the mean particle size of the starting powder, 0.26 um (Han et al.); the grain size of
+# the green compacts is not reported. solver/labels.py uses this value as the t = 0 grain size of every condition;
+# analysis/data_table.py checks that the pickles hold the same value.
+grain0:          2.6e-7               # [m]
+
+# Closure output scales: D_nn = exp(-leaky_relu(y, 0.5))*10^D_NN_order [J/s] and k_nn = ...*10^k_NN_order [m^3/s]. The
+# last network layer starts at zero, so D_nn and k_nn start at 10^order; the orders are order-of-magnitude estimates
+# of D and k from the training data.
+# Starting guesses of the classical fit (learn_Para), value = coeff*10^order, the same for ZnO and ThO2; other runs
+# store but do not use them.
+
+# Grain growth, dG/dt = k/G^p; classical fit k = k0 exp(-Q_G/(R T))
+k_NN_order:      -21.
+Q_G_coeff:       2.33                 # Q_G = 2.33e5 J/mol
+Q_G_order:       5.
+k_coeff:         2.95                 # k0 = 2.95e-13 m^3/s
+k_order:         -13.
+p:               2.                   # p = 2: cubic growth, G^3 - G0^3 ~ t
+
+# Densification, drho/dt = C0 psi(rho) D/(G^m R T); classical fit D = D0 exp(-Q_rho/(R T))
+D_NN_order:      -13.
+Q_rho_coeff:     2.45                 # Q_rho = 2.45e5 J/mol
+Q_rho_order:     5.
+D0_coeff:        5.8                  # D0 = 5.8e-5 (D is in J/s)
+D0_order:        -5.
+m:               3.                   # lattice diffusion (grain-boundary diffusion would give m = 4)

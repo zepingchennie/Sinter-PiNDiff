@@ -1,356 +1,254 @@
-import jax
+"""Observation data and training loss.
+
+Each data class reads input/Exp_data_<ExpData_name>/<pkl_name>.pkl, a dict {case: {...}, 'cases_train': [...],
+'cases_test': [...]}, and adds to every case
+    x_dopant, x_base   dopant and base-oxide content [mol%]; x_base is stored in the rollouts only, not a model input,
+    rho_t, grain_t     observation rows [t, value, w1, w2, i]: t [s], density (fraction of theoretical) or grain
+                       size [m], and the time-grid interval i holding t with the linear-interpolation weights w1, w2
+                       on its end nodes (utils.obs_interval). The first row of each is t = 0 (the initial state).
+plus 'case_list' (the case names in pickle order), and saves the result as checkpoints/data_train.hdf5 or
+data_test.hdf5. The three classes differ only in the composition columns they read.
+
+The loss is a sum over cases of the per-case normalized MSE of density and of grain size, t = 0 rows included.
+"""
 import jax.numpy as jnp
-import jax.scipy.stats as stats
-from jax.scipy.interpolate import RegularGridInterpolator
 import pickle
-import pandas as pd
-import numpy as np
 
-
-class ND_data():
-    def __init__(self, args) -> None:
-        ntimes    = int(sum(args['nSec'])/args['dt']) + 1
-        self.time = jnp.arange(ntimes)*args['dt']
-        pkl_file  = args['in_dir']+"/Exp_data_"+args['ExpData_name']+"/"+str(args['pkl_name'])+".pkl"
-
-        with open(pkl_file, 'rb') as handle:
-            Data_Exp = pickle.load(handle)
-        print("loading "+args['ExpData_name']+" experimental data")
-        # idx = {}
-        case_list = []
-        for case in Data_Exp.keys():
-            if 'train' not in case and 'test' not in case:
-                case_list.append(case)
-                times = 0
-                for key in Data_Exp[case].keys():     
-                    if 'time_' in key:
-                        times += 1   
-                # Mass and time
-                Mass_t = []
-                rho_t = []
-                error_rho_t = []
-                Mass0   = float(Data_Exp[case]['mass_0'])
-                rho0    = float(Data_Exp[case]['rho_0'])
-                Mass_t.append([0, Mass0, 1,0])
-                rho_t.append([0, rho0, 1,0])
-                error_rho_t.append([0, 0.048, 1,0])
-                if 'grain_0' in Data_Exp[case].keys():
-                    grain_t = []
-                    error_grain_t = []
-                    grain0  = float(Data_Exp[case]['grain_0'])
-                    grain_t.append([0, grain0, 1,0])
-                    error_grain_t.append([0, 2.e-9, 1,0])
-
-                for time in range(times):
-                    time += 1
-                    t_exp     = float(Data_Exp[case]['time_'+str(time)])
-                    Mass      = float(Data_Exp[case]['mass_'+str(time)])
-                    rho       = float(Data_Exp[case]['rho_'+str(time)])
-                    error_rho = float(Data_Exp[case]['error_rho_'+str(time)])
-
-                    if t_exp <= args['nSec'][0]:
-                        i = int(jnp.floor(t_exp/args['dt']))
-                        if t_exp > self.time[i+1]: raise ValueError('increase nhrs')
-                        w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
-                        w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
-                        Mass_t.append([t_exp, Mass, w1,w2])
-                        rho_t.append([t_exp, rho, w1,w2])
-                        error_rho_t.append([t_exp, error_rho, w1,w2])
-                        if f'grain_{time}' in Data_Exp[case].keys():
-                            grain = float(Data_Exp[case]['grain_'+str(time)])
-                            error_grain = float(Data_Exp[case]['error_grain_'+str(time)])
-                            grain_t.append([t_exp, grain, w1,w2])
-                            error_grain_t.append([t_exp, error_grain, w1,w2])
-                    else:
-                        raise ValueError(t_exp,'<',args['nSec'][0],'increase nHrs')
-                    
-                Data_Exp[case]['Mass_t'] = jnp.array(Mass_t) 
-                Data_Exp[case]['rho_t'] = jnp.array(rho_t) 
-                Data_Exp[case]['error_rho_t'] = jnp.array(error_rho_t) 
-                if 'grain_0' in Data_Exp[case].keys():
-                    Data_Exp[case]['grain_t'] = jnp.array(grain_t) 
-                    Data_Exp[case]['error_grain_t'] = jnp.array(error_grain_t) 
-
-            
-        Data_Exp['case_list'] = case_list
-        self.num_case = len(Data_Exp['case_list'])
-
-        self.Data_Exp = Data_Exp
-        self.sim_dt = args['dt']
-        save_data(args, Data_Exp)
-
-
-    def err_with_observables(self, params, Datat, Data_Exp):
-        err_grain,err_rho = 0,0
-        for caseM, caseE in enumerate(Data_Exp.keys()):
-            rho_exp   = Data_Exp[caseE]['rho_t'][:,1]
-            error_rho_exp   = Data_Exp[caseE]['error_rho_t'][:,1]
-            t_sim_idx = jnp.floor(Data_Exp[caseE]['rho_t'][:,0] / self.sim_dt).astype(int)
-            w1,w2     = Data_Exp[caseE]['rho_t'][:,2], Data_Exp[caseE]['rho_t'][:,3]
-            rho_M = Datat['gbl_density'][:,caseM]
-            rho_pred = w1*rho_M[t_sim_idx]\
-                     + w2*rho_M[t_sim_idx+1]
-            # mse
-            err_rho += jnp.mean(jnp.square(rho_exp - rho_pred)) / jnp.mean(jnp.square(rho_exp))
-
-            if 'grain_t' in Data_Exp[caseE].keys():
-                grain_exp = Data_Exp[caseE]['grain_t'][:,1]
-                error_grain_exp = Data_Exp[caseE]['error_grain_t'][:,1]
-                t_sim_idx = jnp.floor(Data_Exp[caseE]['grain_t'][:,0] / self.sim_dt).astype(int)
-                w1,w2     = Data_Exp[caseE]['grain_t'][:,2], Data_Exp[caseE]['grain_t'][:,3]
-                grain_M   = jnp.mean(Datat['grain'][:,caseM], axis=(1,2))
-                grain_pred = w1*grain_M[t_sim_idx]\
-                           + w2*grain_M[t_sim_idx+1]
-                err_grain += jnp.mean(jnp.square(grain_exp - grain_pred)) / jnp.mean(jnp.square(grain_exp))
-
-        err = err_rho + err_grain
-        # err =  err_grain
-        return {'err_total':err,'err_grain':err_grain,'err_rho':err_rho}
+from utils.utils import time_grid, obs_interval
 
 
 class Laha_data():
+    """CaO-doped ThO2 (Laha & Das 1971): x_dopant = mol% CaO."""
     def __init__(self, args) -> None:
-        ntimes    = int(sum(args['nSec'])/args['dt']) + 1
-        self.time = jnp.arange(ntimes)*args['dt']
+        self.time = time_grid(args)                     # log-graded grid (utils.time_grid)
         pkl_file  = args['in_dir']+"/Exp_data_"+args['ExpData_name']+"/"+args['pkl_name']+".pkl"
         with open(pkl_file, 'rb') as handle:
             Data_Exp = pickle.load(handle)
         print("loading "+args['ExpData_name']+" data")
-        # self.num_case = len(Data_Exp.keys())
         case_list = []
         for case in Data_Exp.keys():
-            if 'train' not in case and 'test' not in case:
+            if 'train' not in case and 'test' not in case:     # skips the split lists cases_train, cases_test
                 case_list.append(case)
-                # Mass and time
                 rho_t = []
                 grain_t = []
                 for idx, t_exp in enumerate(Data_Exp[case]['time_rho']):
+                    # composition of the case (set again for every observation, same value)
                     Data_Exp[case]['x_dopant'] = Data_Exp[case]['mol% CaO']
                     Data_Exp[case]['x_base'] = Data_Exp[case]['mol% ThO2']
                     if t_exp <= args['nSec'][0]:
-                        i = int(jnp.floor(t_exp/args['dt']))
-                        if t_exp >= self.time[i+1]: raise ValueError('increase nhrs')
-                        w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
-                        w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
+                        i, w1, w2 = obs_interval(self.time, t_exp)
                         rho = float(Data_Exp[case]['rho'][idx])
-                        rho_t.append([t_exp, rho, w1,w2])
+                        rho_t.append([t_exp, rho, w1, w2, i])   # i: grid interval holding t_exp
                     else:
-                        raise ValueError(t_exp,'<',args['nSec'][0],'increase nHrs') 
-                
-                Data_Exp[case]['rho_t'] = jnp.array(rho_t) 
-                                
+                        raise ValueError(f"observation at t = {t_exp} s is after nSec = {args['nSec'][0]} s")
+
+                Data_Exp[case]['rho_t'] = jnp.array(rho_t)
+
                 if 'grain' in Data_Exp[case].keys():
                     for idx, t_exp in enumerate(Data_Exp[case]['time_grain']):
                         if t_exp <= args['nSec'][0]:
-                            i = int(jnp.floor(t_exp/args['dt']))
-                            if t_exp >= self.time[i+1]: raise ValueError('increase nhrs')
-                            w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
-                            w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
+                            i, w1, w2 = obs_interval(self.time, t_exp)
+                            if t_exp == 0:   # t = 0 row = the initial state: always the model's G0 (YAML grain0)
+                                Data_Exp[case]['grain'][idx] = float(args['grain0'])
                             grain = float(Data_Exp[case]['grain'][idx])
-                            grain_t.append([t_exp, grain, w1,w2])
+                            grain_t.append([t_exp, grain, w1, w2, i])
                         else:
-                            raise ValueError(t_exp,'<',args['nSec'][0],'increase nHrs')       
+                            raise ValueError(f"observation at t = {t_exp} s is after nSec = {args['nSec'][0]} s")
 
                 if 'grain' in Data_Exp[case].keys():
-                    Data_Exp[case]['grain_t'] = jnp.array(grain_t) 
+                    Data_Exp[case]['grain_t'] = jnp.array(grain_t)
 
         Data_Exp['case_list'] = case_list
         self.num_case = len(Data_Exp['case_list'])
 
         self.Data_Exp = Data_Exp
-        self.sim_dt = args['dt']
         save_data(args, Data_Exp)
 
 
     def err_with_observables(self, params, Datat, Data_Exp):
+        """Loss of one member's rollout Datat. Data_Exp = {0..N-1: case dict} (Trainer.extract_exp); position caseM
+        indexes the case axis of Datat. Per case: mean((obs - pred)^2) / mean(obs^2) for density (gbl_density) and
+        grain size (mean over the grid cells), pred interpolated in time at the observation times; summed over
+        cases. params is not used."""
         err_grain,err_rho = 0,0
         for caseM, caseE in enumerate(Data_Exp.keys()):
             rho_exp   = Data_Exp[caseE]['rho_t'][:,1]
-            t_sim_idx = jnp.floor(Data_Exp[caseE]['rho_t'][:,0] / self.sim_dt).astype(int)
+            t_sim_idx = Data_Exp[caseE]['rho_t'][:,4].astype(int)
             w1,w2     = Data_Exp[caseE]['rho_t'][:,2], Data_Exp[caseE]['rho_t'][:,3]
             rho_M = Datat['gbl_density'][:,caseM]
             rho_pred = w1*rho_M[t_sim_idx]\
                      + w2*rho_M[t_sim_idx+1]
-            # mse
             err_rho += jnp.mean(jnp.square(rho_exp - rho_pred)) / jnp.mean(jnp.square(rho_exp))
-            # err_rho += jnp.mean(-stats.norm.logpdf(rho_exp,rho_pred, 0.5*jnp.ones_like(rho_exp))) / jnp.mean(jnp.square(rho_exp))
 
             if 'grain_t' in Data_Exp[caseE].keys():
                 grain_exp = Data_Exp[caseE]['grain_t'][:,1]
-                t_sim_idx = jnp.floor(Data_Exp[caseE]['grain_t'][:,0] / self.sim_dt).astype(int)
+                t_sim_idx = Data_Exp[caseE]['grain_t'][:,4].astype(int)
                 w1,w2     = Data_Exp[caseE]['grain_t'][:,2], Data_Exp[caseE]['grain_t'][:,3]
                 grain_M   = jnp.mean(Datat['grain'][:,caseM], axis=(1,2))
                 grain_pred = w1*grain_M[t_sim_idx]\
                            + w2*grain_M[t_sim_idx+1]
                 err_grain += jnp.mean(jnp.square(grain_exp - grain_pred)) / jnp.mean(jnp.square(grain_exp))
-                # err_grain += jnp.mean(-stats.norm.logpdf(grain_exp,grain_pred, 0.5*jnp.ones_like(grain_exp))) / jnp.mean(jnp.square(grain_exp))
 
         err = err_rho + err_grain
-        # err =  err_grain
         return {'err_total':err,'err_grain':err_grain,'err_rho':err_rho}
 
 
 class Han_data():
+    """Al-doped ZnO (Han et al. 2001): x_dopant = mol% Al."""
     def __init__(self, args) -> None:
-        ntimes    = int(sum(args['nSec'])/args['dt']) + 1
-        self.time = jnp.arange(ntimes)*args['dt']
+        self.time = time_grid(args)                     # log-graded grid (utils.time_grid)
         pkl_file  = args['in_dir']+"/Exp_data_"+args['ExpData_name']+"/"+args['pkl_name']+".pkl"
         with open(pkl_file, 'rb') as handle:
             Data_Exp = pickle.load(handle)
         print("loading "+args['ExpData_name']+" data")
         case_list = []
         for case in Data_Exp.keys():
-            if 'cases' not in case:
+            if 'cases' not in case:     # skips the split lists cases_train, cases_test
                 Data_Exp[case]['x_dopant'] = Data_Exp[case]['mol% Al']
                 Data_Exp[case]['x_base'] = Data_Exp[case]['mol% ZnO']
                 case_list.append(case)
-                # Mass and time
                 rho_t = []
                 grain_t = []
                 for idx, t_exp in enumerate(Data_Exp[case]['time_rho']):
                     if t_exp <= args['nSec'][0]:
-                        i = int(jnp.floor(t_exp/args['dt']))
-                        if t_exp >= self.time[i+1]: raise ValueError('increase nhrs')
-                        w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
-                        w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
+                        i, w1, w2 = obs_interval(self.time, t_exp)
                         rho = float(Data_Exp[case]['rho'][idx])
-                        rho_t.append([t_exp, rho, w1,w2])
+                        rho_t.append([t_exp, rho, w1, w2, i])   # i: grid interval holding t_exp
                     else:
-                        raise ValueError(t_exp,'<',args['nSec'][0],'increase nHrs') 
-                
-                Data_Exp[case]['rho_t'] = jnp.array(rho_t) 
-                                
+                        raise ValueError(f"observation at t = {t_exp} s is after nSec = {args['nSec'][0]} s")
+
+                Data_Exp[case]['rho_t'] = jnp.array(rho_t)
+
                 if 'grain' in Data_Exp[case].keys():
                     for idx, t_exp in enumerate(Data_Exp[case]['time_grain']):
                         if t_exp <= args['nSec'][0]:
-                            i = int(jnp.floor(t_exp/args['dt']))
-                            if t_exp >= self.time[i+1]: raise ValueError('increase nhrs')
-                            w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
-                            w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
+                            i, w1, w2 = obs_interval(self.time, t_exp)
+                            if t_exp == 0:   # t = 0 row = the initial state: always the model's G0 (YAML grain0)
+                                Data_Exp[case]['grain'][idx] = float(args['grain0'])
                             grain = float(Data_Exp[case]['grain'][idx])
-                            grain_t.append([t_exp, grain, w1,w2])
+                            grain_t.append([t_exp, grain, w1, w2, i])
                         else:
-                            raise ValueError(t_exp,'<',args['nSec'][0],'increase nHrs')       
+                            raise ValueError(f"observation at t = {t_exp} s is after nSec = {args['nSec'][0]} s")
 
                 if 'grain' in Data_Exp[case].keys():
-                    Data_Exp[case]['grain_t'] = jnp.array(grain_t) 
+                    Data_Exp[case]['grain_t'] = jnp.array(grain_t)
 
         Data_Exp['case_list'] = case_list
         self.num_case = len(Data_Exp['case_list'])
 
         self.Data_Exp = Data_Exp
-        self.sim_dt = args['dt']
         save_data(args, Data_Exp)
 
 
     def err_with_observables(self, params, Datat, Data_Exp):
+        """Loss of one member's rollout Datat. Data_Exp = {0..N-1: case dict} (Trainer.extract_exp); position caseM
+        indexes the case axis of Datat. Per case: mean((obs - pred)^2) / mean(obs^2) for density (gbl_density) and
+        grain size (mean over the grid cells), pred interpolated in time at the observation times; summed over
+        cases. params is not used."""
         err_grain,err_rho = 0,0
         for caseM, caseE in enumerate(Data_Exp.keys()):
             rho_exp   = Data_Exp[caseE]['rho_t'][:,1]
-            t_sim_idx = jnp.floor(Data_Exp[caseE]['rho_t'][:,0] / self.sim_dt).astype(int)
+            t_sim_idx = Data_Exp[caseE]['rho_t'][:,4].astype(int)
             w1,w2     = Data_Exp[caseE]['rho_t'][:,2], Data_Exp[caseE]['rho_t'][:,3]
             rho_M = Datat['gbl_density'][:,caseM]
             rho_pred = w1*rho_M[t_sim_idx]\
                      + w2*rho_M[t_sim_idx+1]
-            # mse
             err_rho += jnp.mean(jnp.square(rho_exp - rho_pred)) / jnp.mean(jnp.square(rho_exp))
-            # err_rho += jnp.mean(-stats.norm.logpdf(rho_exp,rho_pred, 0.5*jnp.ones_like(rho_exp))) / jnp.mean(jnp.square(rho_exp))
 
             if 'grain_t' in Data_Exp[caseE].keys():
                 grain_exp = Data_Exp[caseE]['grain_t'][:,1]
-                t_sim_idx = jnp.floor(Data_Exp[caseE]['grain_t'][:,0] / self.sim_dt).astype(int)
+                t_sim_idx = Data_Exp[caseE]['grain_t'][:,4].astype(int)
                 w1,w2     = Data_Exp[caseE]['grain_t'][:,2], Data_Exp[caseE]['grain_t'][:,3]
                 grain_M   = jnp.mean(Datat['grain'][:,caseM], axis=(1,2))
                 grain_pred = w1*grain_M[t_sim_idx]\
                            + w2*grain_M[t_sim_idx+1]
                 err_grain += jnp.mean(jnp.square(grain_exp - grain_pred)) / jnp.mean(jnp.square(grain_exp))
-                # err_grain += jnp.mean(-stats.norm.logpdf(grain_exp,grain_pred, 0.5*jnp.ones_like(grain_exp))) / jnp.mean(jnp.square(grain_exp))
 
         err = err_rho + err_grain
-        # err =  err_grain
         return {'err_total':err,'err_grain':err_grain,'err_rho':err_rho}
 
 class Gupta_data():
+    """MgO (Gupta 1971): undoped, x_dopant = 0."""
     def __init__(self, args) -> None:
-        ntimes    = int(sum(args['nSec'])/args['dt']) + 1
-        self.time = jnp.arange(ntimes)*args['dt']
+        self.time = time_grid(args)                     # log-graded grid (utils.time_grid)
         pkl_file  = args['in_dir']+"/Exp_data_"+args['ExpData_name']+"/"+args['pkl_name']+".pkl"
         with open(pkl_file, 'rb') as handle:
             Data_Exp = pickle.load(handle)
         print("loading "+args['ExpData_name']+" data")
         case_list = []
         for case in Data_Exp.keys():
-            if 'cases' not in case:
+            if 'cases' not in case:     # skips the split lists cases_train, cases_test
                 Data_Exp[case]['x_dopant'] = 0
                 Data_Exp[case]['x_base'] = Data_Exp[case]['mol% MgO']
                 case_list.append(case)
-                # Mass and time
                 rho_t = []
                 grain_t = []
                 for idx, t_exp in enumerate(Data_Exp[case]['time_rho']):
                     if t_exp <= args['nSec'][0]:
-                        i = int(jnp.floor(t_exp/args['dt']))
-                        if t_exp >= self.time[i+1]: raise ValueError('increase nhrs')
-                        w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
-                        w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
+                        i, w1, w2 = obs_interval(self.time, t_exp)
                         rho = float(Data_Exp[case]['rho'][idx])
-                        rho_t.append([t_exp, rho, w1,w2])
+                        rho_t.append([t_exp, rho, w1, w2, i])   # i: grid interval holding t_exp
                     else:
-                        raise ValueError(t_exp,'<',args['nSec'][0],'increase nHrs') 
-                
-                Data_Exp[case]['rho_t'] = jnp.array(rho_t) 
-                                
+                        raise ValueError(f"observation at t = {t_exp} s is after nSec = {args['nSec'][0]} s")
+
+                Data_Exp[case]['rho_t'] = jnp.array(rho_t)
+
                 if 'grain' in Data_Exp[case].keys():
                     for idx, t_exp in enumerate(Data_Exp[case]['time_grain']):
                         if t_exp <= args['nSec'][0]:
-                            i = int(jnp.floor(t_exp/args['dt']))
-                            if t_exp >= self.time[i+1]: raise ValueError('increase nhrs')
-                            w2 = (t_exp-self.time[i])  /(self.time[i+1]-self.time[i])
-                            w1 = (self.time[i+1]-t_exp)/(self.time[i+1]-self.time[i])
+                            i, w1, w2 = obs_interval(self.time, t_exp)
+                            if t_exp == 0:   # t = 0 row = the initial state: always the model's G0 (YAML grain0)
+                                Data_Exp[case]['grain'][idx] = float(args['grain0'])
                             grain = float(Data_Exp[case]['grain'][idx])
-                            grain_t.append([t_exp, grain, w1,w2])
+                            grain_t.append([t_exp, grain, w1, w2, i])
                         else:
-                            raise ValueError(t_exp,'<',args['nSec'][0],'increase nHrs')       
+                            raise ValueError(f"observation at t = {t_exp} s is after nSec = {args['nSec'][0]} s")
 
                 if 'grain' in Data_Exp[case].keys():
-                    Data_Exp[case]['grain_t'] = jnp.array(grain_t) 
+                    Data_Exp[case]['grain_t'] = jnp.array(grain_t)
 
         Data_Exp['case_list'] = case_list
         self.num_case = len(Data_Exp['case_list'])
 
         self.Data_Exp = Data_Exp
-        self.sim_dt = args['dt']
         save_data(args, Data_Exp)
 
 
     def err_with_observables(self, params, Datat, Data_Exp):
+        """Loss of one member's rollout Datat. Data_Exp = {0..N-1: case dict} (Trainer.extract_exp); position caseM
+        indexes the case axis of Datat. Per case: mean((obs - pred)^2) / mean(obs^2) for density (gbl_density) and
+        grain size (mean over the grid cells), pred interpolated in time at the observation times; summed over
+        cases. params is not used."""
         err_grain,err_rho = 0,0
         for caseM, caseE in enumerate(Data_Exp.keys()):
             rho_exp   = Data_Exp[caseE]['rho_t'][:,1]
-            t_sim_idx = jnp.floor(Data_Exp[caseE]['rho_t'][:,0] / self.sim_dt).astype(int)
+            t_sim_idx = Data_Exp[caseE]['rho_t'][:,4].astype(int)
             w1,w2     = Data_Exp[caseE]['rho_t'][:,2], Data_Exp[caseE]['rho_t'][:,3]
             rho_M = Datat['gbl_density'][:,caseM]
             rho_pred = w1*rho_M[t_sim_idx]\
                      + w2*rho_M[t_sim_idx+1]
-            # mse
             err_rho += jnp.mean(jnp.square(rho_exp - rho_pred)) / jnp.mean(jnp.square(rho_exp))
-            # err_rho += jnp.mean(-stats.norm.logpdf(rho_exp,rho_pred, 0.5*jnp.ones_like(rho_exp))) / jnp.mean(jnp.square(rho_exp))
 
             if 'grain_t' in Data_Exp[caseE].keys():
                 grain_exp = Data_Exp[caseE]['grain_t'][:,1]
-                t_sim_idx = jnp.floor(Data_Exp[caseE]['grain_t'][:,0] / self.sim_dt).astype(int)
+                t_sim_idx = Data_Exp[caseE]['grain_t'][:,4].astype(int)
                 w1,w2     = Data_Exp[caseE]['grain_t'][:,2], Data_Exp[caseE]['grain_t'][:,3]
                 grain_M   = jnp.mean(Datat['grain'][:,caseM], axis=(1,2))
                 grain_pred = w1*grain_M[t_sim_idx]\
                            + w2*grain_M[t_sim_idx+1]
                 err_grain += jnp.mean(jnp.square(grain_exp - grain_pred)) / jnp.mean(jnp.square(grain_exp))
-                # err_grain += jnp.mean(-stats.norm.logpdf(grain_exp,grain_pred, 0.5*jnp.ones_like(grain_exp))) / jnp.mean(jnp.square(grain_exp))
 
         err = err_rho + err_grain
-        # err =  err_grain
         return {'err_total':err,'err_grain':err_grain,'err_rho':err_rho}
 
+def cv_holdout(args):
+    """Cases named in args['cv_holdout'] (comma-separated string; '' or missing = none)."""
+    return [case for case in str(args.get('cv_holdout') or '').split(',') if case]
+
+
 def save_data(args, Data_Exp):
+    """Pickle (despite the .hdf5 extension) the loaded cases to checkpoints/data_train.hdf5 (train mode) or
+    checkpoints/data_test.hdf5 (test mode, and the tracking pickle of solver/tracking.py)."""
     if args['train_model'] is True:
         name="data_train"
     else:
@@ -363,21 +261,37 @@ def save_data(args, Data_Exp):
 
 
 class label_data_n_loss():
+    """Data and loss of the material args['ExpData_name'] (Laha, Han or Gupta, matched as a substring).
+    In train mode the cv_holdout cases are dropped from the data."""
 
     def __init__(self, args) -> None:
-        assert(args['ExpData_name'] != False), 'Either specify ExpData_name or change load_syn_data to True in setup file'
-        if 'ND' in args['ExpData_name']:
-            self.instance = ND_data(args)
+        assert(args['ExpData_name'] != False), 'Specify ExpData_name (Gupta, Han or Laha) in the setup file'
         if 'Laha' in args['ExpData_name']:
             self.instance = Laha_data(args)
         if 'Han' in args['ExpData_name']:
             self.instance = Han_data(args)
         if 'Gupta' in args['ExpData_name']:
             self.instance = Gupta_data(args)
-        # self.trgt_idx = self.instance.trgt_idx
-        
+
+        # Cross-validation fold: drop the held-out cases from the training data. Training only, so
+        # test mode on the case_comb pickle still evaluates every case.
+        holdout = cv_holdout(args)
+        if holdout and args['train_model']:
+            Data_Exp = self.instance.Data_Exp
+            missing = [case for case in holdout if case not in Data_Exp['case_list']]
+            if missing:
+                raise ValueError(f"cv_holdout cases {missing} are not in {args['pkl_name']}")
+            for case in holdout:
+                del Data_Exp[case]
+                Data_Exp['case_list'].remove(case)
+            self.instance.num_case = len(Data_Exp['case_list'])
+            save_data(args, Data_Exp)
+            print(f"cv_holdout: training on {Data_Exp['case_list']} without {holdout}")
+
     def load_data(self):
         return self.instance.Data_Exp
 
-    def err_with_observables(self, *args):
-        return self.instance.err_with_observables(*args)
+    def err_with_observables(self, params, Datat, Data_Exp):
+        """Training loss: sum over cases of the per-case normalized MSE (data classes above). Used by every trainer
+        and by the tracker."""
+        return self.instance.err_with_observables(params, Datat, Data_Exp)

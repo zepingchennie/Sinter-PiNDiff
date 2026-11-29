@@ -1,20 +1,24 @@
-input/
-*.out
-*.env
+# Runs trained with the scripts in scripts/ (the trained runs of the manuscript are in trained_models/)
 output/
+
+# Secrets
+.env
+*.env
 
 # Python
 __pycache__/
 *.pyc
 *.pyo
-
-# Jupyter
 .ipynb_checkpoints/
 
-# Conda / envs
+# Environments
 env/
 venv/
 .venv/
+
+# Editors
+.vscode/
+.idea/
 
 # Build
 build/
@@ -23,19 +27,24 @@ dist/
 
 # Logs
 *.log
+*.out
 
-# Large binaries / data
+# Data and binaries, except the data pickles in input/, the trained runs in trained_models/ and the figures in
+# paper_plot/
 *.zip
 *.tar
 *.tar.gz
 *.7z
 *.pkl
+!input/Exp_data_*/case_train_*.pkl
+!input/Exp_data_*/case_comb_*.pkl
 *.pt
 *.pth
 *.ckpt
 *.h5
 *.hdf5
+!trained_models/**/*.hdf5
 *.npy
 *.npz
 *.png
-manuscript/
+!paper_plot/*.png

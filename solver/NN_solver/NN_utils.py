@@ -1,7 +1,43 @@
+"""Network input scalings and the residual network (MLP) of the Sinter-PiNDiff closures and both baselines."""
 import jax
+import jax.numpy as jnp
 import haiku as hk
 
+
+def temperature_input(T, norm):
+    """Network temperature input T/T_order from T [K] and params['norm'] (T_order 1000; Sinter-PiNDiff closures, MLP,
+    ResNet)."""
+    return T / norm['T_order']
+
+
+def dopant_input(x, norm):
+    """Network composition input sqrt(x/x_dopant_order) from the dopant content x [mol%] (Sinter-PiNDiff closures,
+    MLP, ResNet). The Classical fit uses the same coordinate unscaled (dopant_coordinate)."""
+    return jnp.sqrt(x / norm['x_dopant_order'])
+
+
+def dopant_coordinate(x):
+    """Composition coordinate of the Classical fit (ln D, ln k, Q linear in it): sqrt(x) [mol%^0.5]."""
+    return jnp.sqrt(x)
+
+
+def density_input(rho, norm):
+    """Network density input rho/density_order (density_order 1)."""
+    return rho / norm['density_order']
+
+
+def closure_features(Data, norm, inputs):
+    """Input vector [..., len(inputs)] of a Sinter-PiNDiff closure, in the order of `inputs` (a subset of
+    ('T', 'rho', 'x'), always in that order; solver/initializer.py::closure_inputs). YAML rho_in_D / rho_in_k drop 'rho';
+    'x' (the dopant content, fed as sqrt(x/x_dopant_order)) only for the doped materials."""
+    feats = {'T':   lambda: temperature_input(Data['Temperature'], norm),
+             'rho': lambda: density_input(Data['density'], norm),
+             'x':   lambda: dopant_input(Data['x_dopant'], norm)}
+    return jnp.stack([feats[name]() for name in inputs], axis=-1)
+
+
 def activation_fu(activation):
+    """jax.nn activation function by name; None for any other name."""
     if activation == 'softplus':
         return jax.nn.softplus
     elif activation == 'leaky_relu':
@@ -17,6 +53,8 @@ def activation_fu(activation):
 
 
 class lblock(hk.Module):
+    """Residual block of width hidd_size: x + LayerNorm(Linear(act(Linear(x)))). The class name sets the
+    parameter names in saved checkpoints."""
     def __init__(self, hidd_size, activation):
         super().__init__()
         self.net = hk.Sequential([
@@ -32,6 +70,12 @@ class lblock(hk.Module):
         return self.ln(self.net(x)) + x
 
 class MLP(hk.Module):
+  """Residual network: Linear(hidd_size[0]), then for each later width w a residual block, the activation and
+  Linear(w). hidd_size[0] is the width of the input projection (not the number of inputs); the last entry is the
+  number of outputs. The final Linear is zero-initialized, so the output is 0 at initialization.
+  activation[0]: hidden activation, leaky ReLU by default (MLP and ResNet baselines; the closures pass ELU).
+  activation[1]: optional output activation, None in every model. The class name sets the parameter names in
+  saved checkpoints."""
 
   def __init__(self, hidd_size, activation=['leaky_relu',None]):
     super().__init__()
@@ -50,58 +94,3 @@ class MLP(hk.Module):
 
   def __call__(self, x):
     return self.mlp(x)
-
-class MLP_dropout(hk.Module):
-
-  def __init__(self, hidd_size, dropout_rate = 0., activation=['leaky_relu',None]):
-    super().__init__()
-    self.hidd_size = hidd_size
-    self.dropout_rate = dropout_rate
-    self.mlpi = hk.Linear(hidd_size[0])
-    for i in range(len(self.hidd_size)-1):
-        setattr(self,'lbc'+str(i),hk.Sequential([lblock(hidd_size[i], activation[0]),activation_fu(activation[0])]))
-        setattr(self,'mlp'+str(i),hk.Linear(hidd_size[i+1]))
-    if activation[1]:
-        setattr(self,'mlp'+str(i),hk.Sequential([hk.Linear(hidd_size[i+1]),activation_fu(activation[1])]))
-
-  def __call__(self, x, key):
-    seq = hk.PRNGSequence(key)
-    x = self.mlpi(x)
-    for i in range(len(self.hidd_size)-1):
-        x = getattr(self,'lbc'+str(i))(x)
-        x = hk.dropout(next(seq), self.dropout_rate, x)
-        x = getattr(self,'mlp'+str(i))(x)
-    return x
-
-
-class cblock(hk.Module):
-    def __init__(self, hidd_channels,ksize, activation):
-        super().__init__()
-        self.net = hk.Sequential([
-            hk.Conv2D(output_channels=hidd_channels, kernel_shape=(ksize,ksize), padding="SAME", with_bias=False, data_format='NCHW'),
-            activation_fu(activation),
-            hk.Conv2D(output_channels=hidd_channels, kernel_shape=(ksize,ksize), padding="SAME", with_bias=False, data_format='NCHW'),
-        ])
-        self.ln = hk.LayerNorm(axis=-1,
-                      create_scale=True,
-                      create_offset=True,)
-    
-    def __call__(self, x):
-        return self.ln(self.net(x)) + x
-
-class CNN(hk.Module):
-
-  def __init__(self, hidd_size, ksize, activation=['leaky_relu','relu']):
-    super().__init__()
-    self.hidd_size = hidd_size
-    cnn = [hk.Conv2D(output_channels=hidd_size[0], kernel_shape=(ksize,ksize), padding="SAME", with_bias=False, data_format='NCHW')]
-    for i in range(len(hidd_size)-1):
-        cnn.append(cblock(hidd_size[i], ksize, activation[0]))
-        cnn.append(activation_fu(activation[0]))
-        cnn.append(hk.Conv2D(output_channels=hidd_size[i+1], kernel_shape=(ksize,ksize), padding="SAME", with_bias=False, data_format='NCHW'))
-    if activation[1]:
-        cnn.append(activation_fu(activation[1]))
-    self.cnn = hk.Sequential(cnn)
-
-  def __call__(self, x):
-    return self.cnn(x)

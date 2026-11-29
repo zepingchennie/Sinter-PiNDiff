@@ -1,0 +1,48 @@
+---
+# Settings shared by the three materials (utils/utils.py, EmbeddingParser). input/case_setup_<ExpData_name>.yaml is
+# read next and overrides keys of this file; --set KEY=VALUE on the command line overrides both.
+# Write floats with a decimal point (1.0e-3, not 1e-3): PyYAML reads 1e-3 as a string. String values that contain a
+# '.' are converted to floats, so names (e.g. outFile_name) must not contain one.
+
+# Material: Gupta (MgO), Han (Al-doped ZnO) or Laha (CaO-doped ThO2); selects input/case_setup_<ExpData_name>.yaml
+ExpData_name:   'Han'
+
+seed:           600                 # random seed of the ensemble initializations
+no_of_models:   5                   # ensemble members (independent initializations)
+save_model_epoch: 100               # checkpoint every N epochs, at epoch nepoch - 1 and at the last epoch
+plot_train_epoch: 100               # training plots every N epochs (the run scripts set 100000: no plots)
+
+# Network optimizer (Sinter-PiNDiff closures, MLP, ResNet): Adam, cosine decay from lr to lr*lr_alpha over nepoch.
+# The classical fit uses a fixed schedule instead (Adam, cosine decay 1.0e-2 -> 1.0e-3, solver/initializer.py).
+lr:             1.0e-3
+lr_alpha:       1.0e-1
+
+# Time grid (utils/utils.py, time_grid), the same for every model of a material: nsteps explicit Euler steps over
+# [0, nSec], t_n = t0*((1 + nSec/t0)**(n/nsteps) - 1), so the step dt_n ~ t_n + t0 is short at the start of the hold,
+# where the grain size is small and the rates are largest.
+t0:             10.                 # [s] scale of the first steps (case_setup_Gupta.yaml overrides it)
+nsteps:         1000
+
+# Network inputs (solver/NN_solver/NN_utils.py): T [K]/1000, rho and sqrt(x/x_dopant_order), x = dopant content [mol%].
+# The classical fit has ln D, ln k and the activation energies linear in sqrt(x) [mol%^0.5].
+
+# Cross-validation (solver/labels.py, solver/tracking.py)
+cv_holdout:     ''                  # comma-separated cases left out of the training pickle; '' = none
+track_pkl_name: ''                  # pickle whose cases are scored during training ('' = off; the folds use the
+                                    # training pickle)
+track_every:    10                  # epochs between those scores -> checkpoints/TrackLoss_pytree.hdf5
+
+# Inputs of the Sinter-PiNDiff closures (solver/initializer.py, closure_inputs): False removes the density rho from
+# the input of D_nn or k_nn (density ablations).
+rho_in_D:       True
+rho_in_k:       True
+
+# Model choice for main.py. Sinter-PiNDiff: learn_Nk_g and learn_ND_rho True, learn_Para False.
+# Classical fit: learn_Para True, learn_Nk_g and learn_ND_rho False (output/output_Classical_<outFile_name>/); D and k
+# are Arrhenius laws started from the guesses in case_setup_<ExpData_name>.yaml.
+learn_Nk_g:     True                # grain-growth closure k_nn (network)
+learn_ND_rho:   True                # densification closure D_nn (network)
+learn_Para:     False               # classical Arrhenius fit
+
+Ru:             8.314               # [J/(mol K)] gas constant
+...
