@@ -49,4 +49,3 @@ dist/
 *.npz
 *.png
 !paper_plot/*.png
-!docs/*.png
