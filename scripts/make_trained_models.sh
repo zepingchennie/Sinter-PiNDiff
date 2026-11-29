@@ -1,12 +1,14 @@
 #!/bin/bash
-# Development repository only (not exported to the public repository).
-# Copy the final state of the 83 manuscript runs from output/ to trained_models/, the folder published with the code:
+# Copy the final state of the 83 manuscript runs from output/ to trained_models/ and pack that folder into
+# trained_models.zip, the file attached to the GitHub release:
 # per run the final checkpoint Model_epoch<N>.hdf5 and, where they exist, the test-mode rollout
 # Datamt_test_epoch<N>_pytree.hdf5, data_test.hdf5, TrainLoss_pytree.hdf5 and TrackLoss_pytree.hdf5 (N = last epoch).
 # These are all the files that analysis/ reads, so `bash scripts/make_figures_and_tables.sh` works on trained_models/.
-# The intermediate checkpoints, training rollouts and plots are left out. trained_models/ is rebuilt from scratch.
+# The intermediate checkpoints, training rollouts and plots are left out. trained_models/ and the zip are rebuilt from
+# scratch.
 #
-# Usage: bash dev/make_trained_models.sh
+# Usage: bash scripts/make_trained_models.sh
+#   Python (for the zip): $PY if set, else python.
 set -eu
 cd "$(dirname "$0")/.."
 SRC=output
@@ -58,3 +60,16 @@ EOF
 rm -rf $DST
 mv $DST.tmp $DST
 echo "$DST: $(find $DST -name '*.hdf5' | wc -l) files, $(du -sh $DST | cut -f1)"
+
+rm -f $DST.zip.tmp
+${PY:-python} - $DST <<'EOF'
+import os, sys, zipfile
+src = sys.argv[1]
+with zipfile.ZipFile(src + '.zip.tmp', 'w', zipfile.ZIP_DEFLATED) as z:
+    for root, dirs, files in os.walk(src):
+        dirs.sort()
+        for f in sorted(files):
+            z.write(os.path.join(root, f))
+EOF
+mv $DST.zip.tmp $DST.zip
+echo "$DST.zip: $(du -sh $DST.zip | cut -f1)"

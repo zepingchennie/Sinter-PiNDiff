@@ -1,5 +1,8 @@
-# Runs trained with the scripts in scripts/ (the trained runs of the manuscript are in trained_models/)
+# Runs trained with the scripts in scripts/
 output/
+
+# The trained runs of the manuscript: trained_models.zip on the GitHub release, unpacked here
+trained_models/
 
 # Secrets
 .env
@@ -29,8 +32,7 @@ dist/
 *.log
 *.out
 
-# Data and binaries, except the data pickles in input/, the trained runs in trained_models/ and the figures in
-# paper_plot/
+# Data and binaries, except the data pickles in input/ and the figures in paper_plot/
 *.zip
 *.tar
 *.tar.gz
@@ -43,7 +45,6 @@ dist/
 *.ckpt
 *.h5
 *.hdf5
-!trained_models/**/*.hdf5
 *.npy
 *.npz
 *.png

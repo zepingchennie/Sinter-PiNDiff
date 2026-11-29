@@ -1,7 +1,7 @@
 #!/bin/bash
 # Regenerate the manuscript figures and tables from trained runs and print the numbers quoted in the text. CPU only.
-# Runs: trained_models/ (the trained runs of the manuscript, included in the repository), or the folder in
-# $SINTER_RUNS, e.g. SINTER_RUNS=output for runs retrained with scripts/train_all.sh.
+# Runs: trained_models/ (the trained runs of the manuscript, unpacked from trained_models.zip of the GitHub
+# release), or the folder in $SINTER_RUNS, e.g. SINTER_RUNS=output for runs retrained with scripts/train_all.sh.
 #   paper_plot/  Table 1 (.tex, .png), Fig. 3, Figs. 4-8, Table 3 (.png), Table 4 (.tex, .png), Figs. 9-11, Fig. 12,
 #                Fig. 13, Supplementary Fig. S1
 #   printed      Tables 3-5, Supplementary Tables S5-S8 and the other numbers quoted in the text
@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 PY=${PY:-python}
 export JAX_PLATFORMS=cpu MPLBACKEND=Agg
 RUNS=${SINTER_RUNS:-trained_models}
-[ -d "$RUNS" ] || { echo "runs folder $RUNS not found (set SINTER_RUNS to the folder that holds the runs)"; exit 1; }
+[ -d "$RUNS" ] || { echo "runs folder $RUNS not found: unpack trained_models.zip of the GitHub release (see README.md), or set SINTER_RUNS to the folder that holds the runs"; exit 1; }
 echo "runs: $RUNS"
 
 step() {  # title, analysis script
