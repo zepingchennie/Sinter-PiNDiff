@@ -22,6 +22,13 @@ The same structure is retrained independently for three published data sets: MgO
 (Han et al. 2001) and CaO-doped ThO₂ (Laha and Das 1971). The baselines are a multilayer perceptron, a residual
 network and a classical Arrhenius fit of the same rate equations.
 
+![Overview of Sinter-PiNDiff](paper_plot/sinter_pindiff_overview.png)
+
+*Overview of Sinter-PiNDiff. For each material system (MgO, Al-doped ZnO, CaO-doped ThO₂), the processing conditions
+and the current state enter the model, where neural networks learn the densification and grain-growth kinetics and
+the sintering rate equations advance density and grain size, giving the time evolution of ρ(t) and G(t) with
+ensemble uncertainty bands.*
+
 ![Architecture of Sinter-PiNDiff](paper_plot/sinter_pindiff_architecture.png)
 
 *Architecture of Sinter-PiNDiff (Fig. 2 of the article). (a) Density and grain size are advanced step by step by
