@@ -5,8 +5,31 @@ Code, data and trained models for the article
 > Z. Chen, A. Aprahamian, K. V. Manukyan, T. Luo, *Retrainable physics-integrated neural differentiable modeling of
 > sintering across material systems* (under review; the full reference will be added on publication).
 
-Sinter-PiNDiff predicts the evolution of relative density ρ and grain size G during isothermal sintering. Two small
-neural networks learn the densification coefficient D and the grain-growth coefficient k inside coupled rate
+## Motivation
+
+Sintering is used to make ceramics for structural, electronic and energy applications, but it is hard to predict:
+densification and grain growth are coupled, their kinetics depend on the material and its dopants, and measurements
+are sparse. Classical models with a fixed set of Arrhenius parameters cannot capture how kinetics change from one
+material to another. Purely data-driven networks have no physical structure and need more data than sintering
+experiments usually provide. Without a reliable model, processing schedules are usually found by repeated furnace
+trials and characterization.
+
+Sinter-PiNDiff combines the two. It keeps the governing sintering rate equations and lets neural networks learn
+only the material-dependent kinetic coefficients from sparse density and grain-size measurements. The rate equations,
+network architecture and training procedure are the same for every material. Only the training data change, so the
+model can be retrained for a new material system. Here it is retrained independently for three published data sets:
+MgO (Gupta 1971), Al-doped ZnO (Han et al. 2001) and CaO-doped ThO₂ (Laha and Das 1971).
+
+![Overview of Sinter-PiNDiff](paper_plot/sinter_pindiff_overview.png)
+
+*Overview of Sinter-PiNDiff. For each material system, the hold temperature T, the dopant content x and the current
+density ρ and grain size G enter the model. Neural networks learn the densification and grain-growth kinetics, and
+the sintering rate equations advance density and grain size in time. The output is ρ(t) and G(t) with
+ensemble uncertainty bands.*
+
+## Physics
+
+During isothermal sintering, Sinter-PiNDiff evolves the relative density ρ and the grain size G with coupled rate
 equations,
 
 $$
@@ -15,19 +38,22 @@ $$
 \psi(\rho) = \tanh\!\left(\frac{1-\rho}{0.05}\right),
 $$
 
-where T is the hold temperature, x the dopant content, C₀ the molar volume and ψ a density-saturation factor. The
-equations are integrated with explicit Euler steps on a graded time grid, and the networks are trained end to end
-through the whole rollout against sparse measurements. A five-member deep ensemble gives the spread between models.
-The same structure is retrained independently for three published data sets: MgO (Gupta 1971), Al-doped ZnO
-(Han et al. 2001) and CaO-doped ThO₂ (Laha and Das 1971). The baselines are a multilayer perceptron, a residual
-network and a classical Arrhenius fit of the same rate equations.
+where T is the hold temperature, x the dopant content and C₀ the molar volume. The physics is in the structure of
+these equations:
 
-![Overview of Sinter-PiNDiff](paper_plot/sinter_pindiff_overview.png)
+- **Grain size slows densification.** The densification rate scales as G⁻³, so grain growth feeds back on
+  densification.
+- **Grain growth.** At constant k, the grain-growth law gives cubic coarsening, G³ − G₀³ ∝ t.
+- **Density saturation.** The factor ψ(ρ) smoothly switches densification off as the density approaches the
+  theoretical density, so ρ does not exceed 1.
+- **Learned, density-dependent kinetics.** The networks learn the effective densification coefficient D<sub>nn</sub>
+  and grain-growth coefficient k<sub>nn</sub> as functions of temperature, density and composition. These take the
+  place of fixed Arrhenius parameters, and the density input lets the kinetics change as the compact densifies.
 
-*Overview of Sinter-PiNDiff. For each material system (MgO, Al-doped ZnO, CaO-doped ThO₂), the processing conditions
-and the current state enter the model, where neural networks learn the densification and grain-growth kinetics and
-the sintering rate equations advance density and grain size, giving the time evolution of ρ(t) and G(t) with
-ensemble uncertainty bands.*
+The exponents are fixed reduced-order assumptions, the same for all materials. The learned coefficients are effective
+quantities and do not identify a single microscopic transport mechanism.
+
+## Architecture
 
 ![Architecture of Sinter-PiNDiff](paper_plot/sinter_pindiff_architecture.png)
 
@@ -35,6 +61,12 @@ ensemble uncertainty bands.*
 recurrent cells that share the network parameters; gradients propagate through the whole rollout. (b) In each cell,
 two neural networks map the temperature, density and dopant content to the coefficients k and D, which set the
 grain-growth and densification rates of an explicit Euler step.*
+
+The rate equations are integrated with explicit Euler steps on a time grid of 1000 steps. The steps are short at the
+start, where the rates are largest, and grow with time. The networks are trained end to end through the whole
+rollout, so the loss compares the integrated trajectories directly with the measurements. Five networks trained from
+different initializations form a deep ensemble, and their spread gives the uncertainty bands. The baselines are a
+multilayer perceptron, a residual network and a classical Arrhenius fit of the same rate equations.
 
 ![Model comparison for 0.60 mol% Al-doped ZnO at 1200 °C](paper_plot/model_comparison_Al_ZnO.png)
 
@@ -135,7 +167,7 @@ grain size of each condition, and the split into training and test conditions. R
 | `scripts/` | run scripts for all trained runs of the article, and the figure/table script |
 | `analysis/` | the scripts behind every figure and table of the article |
 | `trained_models/` | the 83 trained runs of the article; not in the repository: download `trained_models.zip` from release v1.0 and unpack it in the repository root (see `trained_models/README.md` inside) |
-| `paper_plot/` | the figures and tables as generated by `analysis/`, and the architecture schematic |
+| `paper_plot/` | the figures and tables as generated by `analysis/`, and the overview and architecture schematics |
 
 ## License
 
